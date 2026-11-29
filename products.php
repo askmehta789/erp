@@ -551,20 +551,20 @@ body.dark .pv-add{background:#f8fafc;color:#0f172a}
 .pv-hlt b{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .pv-hlv{display:flex;flex-direction:column;align-items:flex-end;font-size:22px;font-weight:850;color:var(--c);font-variant-numeric:tabular-nums;line-height:1.1;flex:none}
 .pv-hlv small{font-size:10.5px;font-weight:600;color:var(--muted)}
-.pv-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.pv-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .pv-k.wide{grid-column:span 2}
-.pv-k.wide b{font-size:26px}
-.pv-k{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:16px 16px 14px;border-radius:16px;text-align:left;font:inherit;color:var(--ink);border:1px solid color-mix(in srgb,var(--c) 18%,var(--border));background:linear-gradient(150deg,color-mix(in srgb,var(--c) 9%,var(--surface)) 0%,var(--surface) 70%);transition:transform .15s,box-shadow .15s}
-.pv-k:after{content:'';position:absolute;right:-26px;top:-26px;width:86px;height:86px;border-radius:50%;background:color-mix(in srgb,var(--c) 8%,transparent)}
+.pv-k.wide b{font-size:21px}
+.pv-k{position:relative;overflow:hidden;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:0;align-items:center;align-content:center;padding:11px 14px;border-radius:14px;text-align:left;font:inherit;color:var(--ink);border:1px solid color-mix(in srgb,var(--c) 18%,var(--border));background:linear-gradient(150deg,color-mix(in srgb,var(--c) 9%,var(--surface)) 0%,var(--surface) 70%);transition:transform .15s,box-shadow .15s}
+.pv-k:after{content:"";position:absolute;right:-22px;top:-22px;width:64px;height:64px;border-radius:50%;background:color-mix(in srgb,var(--c) 8%,transparent)}
 .pv-k:hover{transform:translateY(-2px);box-shadow:0 10px 22px color-mix(in srgb,var(--c) 14%,transparent)}
 button.pv-k{cursor:pointer}
-.pv-ki{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:#fff;background:var(--c);box-shadow:0 6px 14px color-mix(in srgb,var(--c) 32%,transparent);margin-bottom:10px;position:relative;z-index:1}
-.pv-k b{font-size:20px;font-weight:850;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;position:relative;z-index:1}
-.pv-kl{font-size:12.5px;font-weight:700;color:var(--ink);opacity:.8;position:relative;z-index:1}
-.pv-k small{font-size:11px;color:var(--muted);font-weight:600;position:relative;z-index:1}
+.pv-ki{grid-row:1/span 3;width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:#fff;background:var(--c);box-shadow:0 4px 10px color-mix(in srgb,var(--c) 30%,transparent);position:relative;z-index:1}
+.pv-k b{font-size:17px;line-height:1.25;font-weight:850;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;position:relative;z-index:1}
+.pv-kl{font-size:12px;line-height:1.3;font-weight:700;color:var(--ink);opacity:.8;position:relative;z-index:1}
+.pv-k small{font-size:10.5px;line-height:1.3;color:var(--muted);font-weight:600;position:relative;z-index:1}
 @media(max-width:1280px){.pv-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:980px){.pv-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:640px){.pv-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.pv-k{padding:13px}.pv-k b{font-size:17px}.pv-ki{width:34px;height:34px;margin-bottom:8px}}
+@media(max-width:640px){.pv-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pv-k{padding:10px 11px;column-gap:10px}.pv-k b{font-size:15px}.pv-ki{width:32px;height:32px}}
 .pv-alert{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:14px;margin-bottom:12px;font-size:13px;border:1px solid;background:var(--surface)}
 .pv-alert>span:nth-child(2){flex:1}
 .pv-alert.bad{border-color:rgba(220,38,38,.28);background:color-mix(in srgb,#dc2626 6%,var(--surface))}

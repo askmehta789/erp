@@ -531,10 +531,58 @@ require __DIR__.'/includes/header.php';
 .pd3-foot a.view{background:#dbeafe;color:#0369a1}
 body.dark .pd3-foot a.view{background:rgba(59,130,246,.18);color:#7dd3fc}
 .pd3-empty{padding:30px 18px;text-align:center;color:var(--muted);font-size:13px;background:var(--surface);border:1px solid var(--border);border-radius:16px}
+/* ---- page top: header · highlights · grouped stats · alerts ---- */
+.pv-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.pv-title{display:flex;align-items:center;gap:14px}
+.pv-ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;color:#2563eb;background:rgba(37,99,235,.1);flex:none}
+.pv-title h1{margin:0;font-size:22px;font-weight:850;letter-spacing:-.02em;color:var(--ink)}
+.pv-title p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+.pv-add{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border:0;border-radius:12px;background:#0f172a;color:#fff;font:inherit;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 16px rgba(15,23,42,.18)}
+.pv-add:hover{background:#1e293b}
+body.dark .pv-add{background:#f8fafc;color:#0f172a}
+.pv-hl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.pv-hlc{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:16px;background:var(--surface);border:1px solid var(--border);text-decoration:none;color:var(--ink);position:relative;overflow:hidden;transition:transform .15s,box-shadow .15s}
+.pv-hlc:before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.pv-hlc.good{--c:#16a34a}.pv-hlc.bad{--c:#dc2626}
+.pv-hlc:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(15,23,42,.07)}
+.pv-hli{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 11%,transparent);flex:none}
+.pv-hlt{flex:1;min-width:0;display:flex;flex-direction:column}
+.pv-hlt small{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.pv-hlt b{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.pv-hlv{display:flex;flex-direction:column;align-items:flex-end;font-size:22px;font-weight:850;color:var(--c);font-variant-numeric:tabular-nums;line-height:1.1;flex:none}
+.pv-hlv small{font-size:10.5px;font-weight:600;color:var(--muted)}
+.pv-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.pv-k.wide{grid-column:span 2}
+.pv-k.wide b{font-size:26px}
+.pv-k{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:16px 16px 14px;border-radius:16px;text-align:left;font:inherit;color:var(--ink);border:1px solid color-mix(in srgb,var(--c) 18%,var(--border));background:linear-gradient(150deg,color-mix(in srgb,var(--c) 9%,var(--surface)) 0%,var(--surface) 70%);transition:transform .15s,box-shadow .15s}
+.pv-k:after{content:'';position:absolute;right:-26px;top:-26px;width:86px;height:86px;border-radius:50%;background:color-mix(in srgb,var(--c) 8%,transparent)}
+.pv-k:hover{transform:translateY(-2px);box-shadow:0 10px 22px color-mix(in srgb,var(--c) 14%,transparent)}
+button.pv-k{cursor:pointer}
+.pv-ki{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:#fff;background:var(--c);box-shadow:0 6px 14px color-mix(in srgb,var(--c) 32%,transparent);margin-bottom:10px;position:relative;z-index:1}
+.pv-k b{font-size:20px;font-weight:850;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;position:relative;z-index:1}
+.pv-kl{font-size:12.5px;font-weight:700;color:var(--ink);opacity:.8;position:relative;z-index:1}
+.pv-k small{font-size:11px;color:var(--muted);font-weight:600;position:relative;z-index:1}
+@media(max-width:1280px){.pv-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:980px){.pv-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.pv-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.pv-k{padding:13px}.pv-k b{font-size:17px}.pv-ki{width:34px;height:34px;margin-bottom:8px}}
+.pv-alert{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:14px;margin-bottom:12px;font-size:13px;border:1px solid;background:var(--surface)}
+.pv-alert>span:nth-child(2){flex:1}
+.pv-alert.bad{border-color:rgba(220,38,38,.28);background:color-mix(in srgb,#dc2626 6%,var(--surface))}
+.pv-alert.warn{border-color:rgba(245,158,11,.35);background:color-mix(in srgb,#f59e0b 7%,var(--surface))}
+.pv-ai{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none}
+.pv-alert.bad .pv-ai{color:#dc2626;background:rgba(220,38,38,.12)}.pv-alert.warn .pv-ai{color:#d97706;background:rgba(245,158,11,.14)}
+.pv-alert a,.pv-alert button{flex:none;height:32px;padding:0 13px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.pv-alert a:hover,.pv-alert button:hover{border-color:var(--muted-2)}
+
+@media(max-width:700px){.pv-hl{grid-template-columns:1fr}.pv-title h1{font-size:19px}.pv-ico{width:40px;height:40px}.pv-alert{flex-wrap:wrap}}
 </style>
 
-<div class="page-head"><div><h1>🏷️ Products &amp; Stock</h1><p>Catalogue, FIFO batches, profit/loss — one place</p></div>
-  <button class="btn btn-primary" onclick="crudOpen('products')">+ Add Product</button></div>
+<?php $pvI = fn($d, $s = 18) => '<svg viewBox="0 0 24 24" width="'.$s.'" height="'.$s.'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'.$d.'</svg>'; ?>
+<div class="pv-head">
+  <div class="pv-title"><span class="pv-ico"><?= $pvI('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>', 22) ?></span>
+    <div><h1>Products &amp; Stock</h1><p>Catalogue, FIFO batches and profit / loss in one place</p></div></div>
+  <button class="pv-add" onclick="crudOpen('products')"><?= $pvI('<path d="M12 5v14M5 12h14"/>', 16) ?>Add product</button>
+</div>
 <?php if($fl=flash()) echo '<div class="flash">'.e($fl).'</div>'; ?>
 
 <?php if($reorder): ?>
@@ -551,37 +599,60 @@ body.dark .pd3-foot a.view{background:rgba(59,130,246,.18);color:#7dd3fc}
 <?php endif; ?>
 
 <?php if($bestMarginPid || $worstReturnPid): ?>
-<div class="pd3-flagrow">
+<div class="pv-hl">
   <?php if($bestMarginPid): $bp=array_values(array_filter($products,fn($x)=>(int)$x['id']===$bestMarginPid)); $bp=$bp[0]??null; if($bp): ?>
-  <div class="pd3-flag best"><div class="l">🏆 Best Margin</div><div class="v"><?= e($bp['name']) ?> — <?= $bestMarginVal ?>%</div></div>
+  <a class="pv-hlc good" href="product_detail.php?id=<?= (int)$bp['id'] ?>">
+    <span class="pv-hli"><?= $pvI('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3"/>') ?></span>
+    <span class="pv-hlt"><small>Best margin</small><b><?= e($bp['name']) ?></b></span>
+    <span class="pv-hlv"><?= $bestMarginVal ?>%<small>margin</small></span>
+  </a>
   <?php endif; endif; ?>
   <?php if($worstReturnPid && $worstReturnVal>0): $wp=array_values(array_filter($products,fn($x)=>(int)$x['id']===$worstReturnPid)); $wp=$wp[0]??null; if($wp): ?>
-  <div class="pd3-flag worst"><div class="l">⚠️ Most Returned</div><div class="v"><?= e($wp['name']) ?> — <?= $worstReturnVal ?>% return rate</div></div>
+  <a class="pv-hlc bad" href="product_detail.php?id=<?= (int)$wp['id'] ?>">
+    <span class="pv-hli"><?= $pvI('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>') ?></span>
+    <span class="pv-hlt"><small>Most returned</small><b><?= e($wp['name']) ?></b></span>
+    <span class="pv-hlv"><?= $worstReturnVal ?>%<small>return rate</small></span>
+  </a>
   <?php endif; endif; ?>
 </div>
 <?php endif; ?>
 
-<div class="pd3-tiles">
-  <div class="pd3-tile b"><b><?= number_format($tProducts) ?></b><span>Products</span></div>
-  <div class="pd3-tile g"><b><?= number_format($tOnHand) ?></b><span>On Hand</span></div>
-  <div class="pd3-tile a"><b><?= number_format($tOut) ?></b><span>With Courier</span></div>
-  <div class="pd3-tile p"><b><?= number_format($tHH) ?></b><span>At Hungry Hunter</span></div>
-  <div class="pd3-tile b"><b><?= number_format($tDX) ?></b><span>At Dropex</span></div>
-  <div class="pd3-tile b"><b><?= number_format($tRes) ?></b><span>Reserved</span></div>
-  <div class="pd3-tile t"><b><?= money($tStockValue) ?></b><span>Stock Value</span></div>
-  <div class="pd3-tile r"><b><?= money($deadStockValue) ?></b><span>Dead Stock Value<?= $deadStockCount ? ' ('.$deadStockCount.')' : '' ?></span></div>
-  <div class="pd3-tile r"><b><?= money($tDamageVal) ?></b><span>Damaged Stock<?= $tDamageQty ? ' ('.number_format($tDamageQty).' pcs)' : '' ?></span></div>
-  <div class="pd3-tile p"><b><?= money($tSampleVal) ?></b><span>Sample Stock<?= $tSampleQty ? ' ('.number_format($tSampleQty).' pcs)' : '' ?></span></div>
-  <div class="pd3-tile b"><b><?= number_format($tLifeQty) ?></b><span>Lifetime Purchased</span></div>
-  <div class="pd3-tile t"><b><?= money($tLifeAmt) ?></b><span>Purchase Amount</span></div>
-  <div class="pd3-tile a"><b><?= number_format($tSold) ?></b><span>Units Sold</span></div>
-  <div class="pd3-tile a"><b><?= money($adsTotal) ?></b><span>Ads Spent</span></div>
-  <div class="pd3-tile <?= $tProfit>=0?'g':'r' ?>"><b><?= money($tProfit) ?></b><span>Net Product Profit</span></div>
+<?php
+/* [label, value, colour, icon path, sub-text, onclick chip] */
+$kpis = [
+  ['Stock value',     money($tStockValue),       '#0d9488', '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/>', 'at FIFO cost', ''],
+  ['Products',        number_format($tProducts), '#2563eb', '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>', '', ''],
+  ['On hand',         number_format($tOnHand),   '#16a34a', '<path d="M3 10l9-6 9 6v10H3z"/><path d="M9 20v-6h6v6"/>', 'pcs in the office', ''],
+  ['With courier',    number_format($tOut),      '#d97706', '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/>', 'pcs out for delivery', ''],
+];
+if ($tHH > 0) $kpis[] = ['At Hungry Hunter', number_format($tHH), '#7c3aed', '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/>', 'pcs', ''];
+if ($tDX > 0) $kpis[] = ['At Dropex',        number_format($tDX), '#7c3aed', '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/>', 'pcs', ''];
+$kpis = array_merge($kpis, [
+  ['Reserved',        number_format($tRes),      '#0891b2', '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/>', 'pcs on open orders', ''],
+  ['Dead stock',      money($deadStockValue),    '#dc2626', '<path d="M12 9v4M12 17v.01"/><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>', $deadStockCount ? $deadStockCount.' product'.($deadStockCount>1?'s':'').' not selling' : 'none', 'dead'],
+  ['Damaged',         money($tDamageVal),        '#e11d48', '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M9 10l6 6M15 10l-6 6"/>', $tDamageQty ? number_format($tDamageQty).' pcs written off' : 'none', ''],
+  ['Samples',         money($tSampleVal),        '#8b5cf6', '<path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H8a2.5 2.5 0 1 1 0-5c3 0 4 5 4 5zM12 7h4a2.5 2.5 0 1 0 0-5c-3 0-4 5-4 5z"/>', $tSampleQty ? number_format($tSampleQty).' pcs given out' : 'none', ''],
+  ['Pcs purchased',   number_format($tLifeQty),  '#2563eb', '<path d="M6 7h12l-1 12H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>', 'lifetime', ''],
+  ['Purchase amount', money($tLifeAmt),          '#0d9488', '<path d="M4 7h16v12H4zM4 11h16M8 15h3"/>', 'lifetime', ''],
+  ['Units sold',      number_format($tSold),     '#d97706', '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>', 'lifetime', ''],
+  ['Ads spent',       money($adsTotal),          '#db2777', '<path d="M3 11l15-6v14L3 13v-2zM7 12.5V18a2 2 0 0 0 4 0v-3.5"/>', 'lifetime', ''],
+  ['Net product profit', money($tProfit),        $tProfit >= 0 ? '#16a34a' : '#dc2626', '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>', 'after cost &amp; ads', ''],
+]);
+?>
+<div class="pv-kpis">
+  <?php foreach ($kpis as $k): $tag = $k[5] !== '' ? 'button type="button" onclick="pvChip(\''.$k[5].'\')" title="Show these products"' : 'div'; ?>
+  <<?= $tag ?> class="pv-k<?= in_array($k[0], ['Stock value','Net product profit'], true) ? ' wide' : '' ?>" style="--c:<?= $k[2] ?>">
+    <span class="pv-ki"><?= $pvI($k[3], 19) ?></span>
+    <b><?= $k[1] ?></b>
+    <span class="pv-kl"><?= e($k[0]) ?></span>
+    <?php if ($k[4] !== ''): ?><small><?= $k[4] ?></small><?php endif; ?>
+  </<?= $k[5] !== '' ? 'button' : 'div' ?>>
+  <?php endforeach; ?>
 </div>
 
-<?php if($adsUntagged>0): ?><div class="flash" style="background:var(--amber-bg,#fef3c7);color:var(--amber)">📣 <?= money($adsUntagged) ?> of ad spend isn't tagged to any product, so it is <b>not</b> deducted below. Tag it in <a href="expenses.php"><b>Expenses</b></a> to see true per-product profit.</div><?php endif; ?>
-<?php if($adsStopCount>0): ?><div class="flash" style="background:var(--red-bg,#fee2e2);color:var(--red)">🔴 <b><?= $adsStopCount ?></b> product<?= $adsStopCount>1?'s are':' is' ?> losing money on ads.<?= $adsWatchCount>0?' Plus '.$adsWatchCount.' more to watch.':'' ?></div>
-<?php elseif($adsWatchCount>0): ?><div class="flash" style="background:var(--amber-bg,#fef3c7);color:var(--amber)">🟡 <b><?= $adsWatchCount ?></b> product<?= $adsWatchCount>1?'s':'' ?> worth watching — weak ROAS or a higher return rate while running ads.</div>
+<?php if($adsUntagged>0): ?><div class="pv-alert warn"><span class="pv-ai"><?= $pvI('<path d="M3 11l15-6v14L3 13v-2zM7 12.5V18a2 2 0 0 0 4 0v-3.5"/>', 16) ?></span><span><b><?= money($adsUntagged) ?></b> of ad spend isn't tagged to a product, so it's not deducted from product profit.</span><a href="expenses.php">Tag in Expenses</a></div><?php endif; ?>
+<?php if($adsStopCount>0): ?><div class="pv-alert bad"><span class="pv-ai"><?= $pvI('<path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/>', 16) ?></span><span><b><?= $adsStopCount ?> product<?= $adsStopCount>1?'s are':' is' ?> losing money on ads</b><?= $adsWatchCount>0?' · '.$adsWatchCount.' more to watch':'' ?></span><button type="button" onclick="pvChip('loss')">Show them</button></div>
+<?php elseif($adsWatchCount>0): ?><div class="pv-alert warn"><span class="pv-ai"><?= $pvI('<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16v.01"/>', 16) ?></span><span><b><?= $adsWatchCount ?> product<?= $adsWatchCount>1?'s':'' ?> worth watching</b> — weak ROAS or a higher return rate while running ads.</span></div>
 <?php endif; ?>
 
 <div class="pd3-toolbar">🔍 <input id="pd3Search" placeholder="Search products…">
@@ -827,6 +898,7 @@ document.querySelectorAll('.pd3-fchip').forEach(function(chip){
     pd3ApplyFilters();
   });
 });
+function pvChip(f){var c=document.querySelector('.pd3-fchip[data-f="'+f+'"]');if(c){c.click();(document.getElementById('pd3Search')||c).scrollIntoView({behavior:'smooth',block:'start'});}}
 /* deep link: products.php?f=out (or low, loss, dead…) opens with that filter chip on — used by the dashboard */
 (function(){
   try{

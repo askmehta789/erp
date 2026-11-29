@@ -56,8 +56,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <title>Sign in — <?= e($storeName) ?></title>
 <meta name="theme-color" content="#ffffff" id="lgTc">
 <script>try{if(localStorage.getItem("erp_dark")==="1"){document.documentElement.classList.add("dark");document.getElementById("lgTc").content="#0b1220";}}catch(e){}</script>
-<link rel="icon" type="image/png" sizes="32x32" href="assets/luprah-icon-32.png?v=<?= $v('luprah-icon-64.png') ?>">
-<link rel="icon" type="image/png" sizes="64x64" href="assets/luprah-icon-64.png?v=<?= $v('luprah-icon-64.png') ?>">
+<link rel="icon" type="image/png" sizes="16x16" href="assets/luprah-fav-16.png?v=<?= $v('luprah-fav-64.png') ?>">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/luprah-fav-32.png?v=<?= $v('luprah-fav-64.png') ?>">
+<link rel="icon" type="image/png" sizes="48x48" href="assets/luprah-fav-48.png?v=<?= $v('luprah-fav-64.png') ?>">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/luprah-fav-64.png?v=<?= $v('luprah-fav-64.png') ?>">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/luprah-icon-180.png">
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

@@ -411,10 +411,11 @@ require __DIR__.'/includes/header.php';
       <td style="text-align:left" class="muted"><?= e($d['reason']) ?></td>
       <td style="text-align:right;white-space:nowrap">
         <?php if($canManageStock): ?>
-        <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Undo this damage entry? The stock will be restored.')">
+        <button type="button" class="iact" title="Edit" onclick='openPoolEdit("damage",<?= e(json_encode(["id"=>(int)$d["id"],"qty"=>(int)$d["qty"],"reason"=>$d["reason"],"date"=>date("d M Y",strtotime($d["created_at"]))])) ?>,<?= (int)$st ?>)'>✏</button>
+        <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Delete this damaged entry? The <?= (int)$d['qty'] ?> pcs go back into sellable stock.')">
           <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="undamage_stock"><input type="hidden" name="damage_id" value="<?= (int)$d['id'] ?>">
           <input type="hidden" name="return_to" value="product_detail.php?id=<?= (int)$p['id'] ?>">
-          <button class="iact del" title="Undo — restore stock">↩</button>
+          <button class="iact del" title="Delete — puts the stock back">🗑</button>
         </form>
         <?php endif; ?>
       </td>
@@ -438,10 +439,11 @@ require __DIR__.'/includes/header.php';
       <td style="text-align:left" class="muted"><?= e($d['reason']) ?></td>
       <td style="text-align:right;white-space:nowrap">
         <?php if($canManageStock): ?>
-        <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Undo this sample entry? The stock will be restored to sellable.')">
+        <button type="button" class="iact" title="Edit" onclick='openPoolEdit("sample",<?= e(json_encode(["id"=>(int)$d["id"],"qty"=>(int)$d["qty"],"reason"=>$d["reason"],"date"=>date("d M Y",strtotime($d["created_at"]))])) ?>,<?= (int)$st ?>)'>✏</button>
+        <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Delete this sample entry? The <?= (int)$d['qty'] ?> pcs go back into sellable stock.')">
           <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="unsample_stock"><input type="hidden" name="sample_id" value="<?= (int)$d['id'] ?>">
           <input type="hidden" name="return_to" value="product_detail.php?id=<?= (int)$p['id'] ?>">
-          <button class="iact del" title="Undo — restore to sellable stock">↩</button>
+          <button class="iact del" title="Delete — puts the stock back">🗑</button>
         </form>
         <?php endif; ?>
       </td>
@@ -468,10 +470,11 @@ require __DIR__.'/includes/header.php';
       <td style="text-align:left" class="muted"><?= e($d['reason']) ?></td>
       <td style="text-align:right;white-space:nowrap">
         <?php if($canManageStock): ?>
-        <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Undo this vendor return? The stock comes back and the refund/credit entry is removed.')">
+        <button type="button" class="iact" title="Edit" onclick='editVReturn(<?= e(json_encode(["id"=>(int)$d["id"],"qty"=>(int)$d["qty"],"supplier_id"=>(int)$d["supplier_id"],"mode"=>$d["refund_mode"],"account_id"=>(int)$d["account_id"],"refund"=>(float)$d["refund_amount"],"price"=>$d["return_price"]!==null?(float)$d["return_price"]:null,"reason"=>$d["reason"],"date"=>date("d M Y",strtotime($d["created_at"]))])) ?>,<?= (int)$st ?>)'>✏</button>
+        <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Delete this vendor return? The <?= (int)$d['qty'] ?> pcs come back into stock and its refund / credit entry is removed.')">
           <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="unvendor_return"><input type="hidden" name="return_id" value="<?= (int)$d['id'] ?>">
           <input type="hidden" name="return_to" value="product_detail.php?id=<?= (int)$p['id'] ?>">
-          <button class="iact del" title="Undo — restore stock">↩</button>
+          <button class="iact del" title="Delete — puts the stock back">🗑</button>
         </form>
         <?php endif; ?>
       </td>
@@ -621,11 +624,41 @@ require __DIR__.'/includes/header.php';
 </div>
 
 <!-- return to vendor modal (POSTs to products.php, returns here) -->
+<div class="modal-bg" id="peModal" style="z-index:99990">
+  <div class="modal" style="width:420px;max-width:94vw">
+    <div class="modal-head"><span id="pe_title">✏ Edit entry</span><span class="mx" onclick="document.getElementById('peModal').classList.remove('open')">✕</span></div>
+    <form method="post" action="products.php" style="padding:18px 22px" class="fgrid">
+      <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" id="pe_action" value=""><input type="hidden" name="entry_id" id="pe_id" value="">
+      <input type="hidden" name="return_to" value="product_detail.php?id=<?= (int)$p['id'] ?>">
+      <div class="full muted" style="font-size:11.5px" id="pe_hint"></div>
+      <div><label>Quantity (pcs) *</label><input type="number" name="qty" id="pe_qty" min="0" required></div>
+      <div><label>Date</label><input id="pe_date" disabled></div>
+      <div class="full"><label>Reason</label><input name="reason" id="pe_reason"></div>
+      <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
+        <button type="button" class="btn" onclick="document.getElementById('peModal').classList.remove('open')">Cancel</button>
+        <button class="btn btn-primary">💾 Save changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+function openPoolEdit(kind,r,onHand){
+  var dmg=kind==='damage', max=(onHand||0)+(r.qty||0);
+  document.getElementById('pe_action').value = dmg?'edit_damage':'edit_sample';
+  document.getElementById('pe_title').textContent = dmg?'✏ Edit damaged entry':'✏ Edit sample entry';
+  document.getElementById('pe_id').value=r.id;
+  document.getElementById('pe_qty').value=r.qty; document.getElementById('pe_qty').max=max;
+  document.getElementById('pe_reason').value=r.reason||''; document.getElementById('pe_date').value=r.date;
+  document.getElementById('pe_hint').textContent='Up to '+max+' pcs (the shelf plus these '+r.qty+'). Set 0 to remove the entry and put the stock back.';
+  document.getElementById('peModal').classList.add('open');
+}
+document.getElementById('peModal').addEventListener('click',function(e){if(e.target===this)this.classList.remove('open');});
+</script>
 <div class="modal-bg" id="vrModal" style="z-index:99990">
   <div class="modal" style="width:480px;max-width:94vw">
-    <div class="modal-head"><span>↩ Return to Vendor — <?= e($p['name']) ?></span><span class="mx" onclick="closeVReturn()">✕</span></div>
+    <div class="modal-head"><span id="vr_title">↩ Return to Vendor — <?= e($p['name']) ?></span><span class="mx" onclick="closeVReturn()">✕</span></div>
     <form method="post" action="products.php" style="padding:18px 22px" class="fgrid" onsubmit="return vrCheck()">
-      <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="vendor_return"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>">
+      <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" id="vr_action" value="vendor_return"><input type="hidden" name="return_id" id="vr_rid" value=""><input type="hidden" name="id" value="<?= (int)$p['id'] ?>">
       <input type="hidden" name="return_to" value="product_detail.php?id=<?= (int)$p['id'] ?>">
       <div class="full muted" style="font-size:11.5px" id="vr_hint"></div>
       <div><label>Quantity (pcs) *</label><input type="number" name="qty" id="vr_qty" min="1" required placeholder="e.g. 20" oninput="vrCalc()"></div>
@@ -642,10 +675,10 @@ require __DIR__.'/includes/header.php';
       <div id="vr_acct_wrap" style="display:none"><label>Received in account *</label><select name="account_id" id="vr_acct"><option value="0">—</option>
         <?php foreach($vrAccounts as $A): ?><option value="<?= (int)$A['id'] ?>"><?= $A['kind']==='cash'?'💵':'🏦' ?> <?= e($A['name']) ?></option><?php endforeach; ?></select></div>
       <div class="full muted" style="font-size:12px;font-weight:700" id="vr_cost"></div>
-      <div class="full"><label>Reason</label><input name="reason" placeholder="e.g. not selling — returned unsold stock"></div>
+      <div class="full"><label>Reason</label><input name="reason" id="vr_reason" placeholder="e.g. not selling — returned unsold stock"></div>
       <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
         <button type="button" class="btn" onclick="closeVReturn()">Cancel</button>
-        <button class="btn btn-primary">↩ Return Stock</button>
+        <button class="btn btn-primary" id="vr_submit">↩ Return Stock</button>
       </div>
     </form>
   </div>
@@ -696,12 +729,36 @@ function closeSample(){document.getElementById('sampleModal').classList.remove('
 var VR_FIFO=<?= json_encode($fifoUnits) ?>, VR_ONHAND=0;
 function vrFifoCost(q){ var c=0; for(var i=0;i<VR_FIFO.length&&q>0;i++){ var t=Math.min(q,VR_FIFO[i][0]); c+=t*VR_FIFO[i][1]; q-=t; } return c; }
 function vrRs(n){ return 'Rs. '+Math.round(n).toLocaleString('en-IN'); }
+var VR_PNAME=<?= json_encode($p['name']) ?>;
+function vrSetMode(edit){
+  document.getElementById('vr_action').value = edit ? 'edit_vendor_return' : 'vendor_return';
+  document.getElementById('vr_title').textContent = (edit ? '✏ Edit vendor return — ' : '↩ Return to Vendor — ') + VR_PNAME;
+  document.getElementById('vr_submit').textContent = edit ? '💾 Save changes' : '↩ Return Stock';
+}
 function openVReturn(onHand){
   VR_ONHAND=onHand||0;
+  document.getElementById('vr_rid').value=''; vrSetMode(false);
+  document.getElementById('vr_reason').value='';
   document.getElementById('vr_qty').value=''; document.getElementById('vr_qty').max=VR_ONHAND||'';
   document.getElementById('vr_amt').value=''; document.getElementById('vr_price').value='';
   document.getElementById('vr_hint').textContent = VR_ONHAND+' pcs on the shelf. Units leave the oldest batches first, at what they cost you.';
   document.querySelector('#vrModal input[name=refund_mode][value=credit]').checked=true; vrMode(); vrCalc();
+  document.getElementById('vrModal').classList.add('open');
+}
+/* edit: the old pcs go back on the shelf first, so up to (on shelf + old qty) can be returned */
+function editVReturn(r,onHand){
+  VR_ONHAND=(onHand||0)+(r.qty||0);
+  document.getElementById('vr_rid').value=r.id; vrSetMode(true);
+  document.getElementById('vr_qty').value=r.qty; document.getElementById('vr_qty').max=VR_ONHAND||'';
+  document.getElementById('vr_vendor').value=r.supplier_id||'';
+  document.getElementById('vr_reason').value=r.reason||'';
+  var m=document.querySelector('#vrModal input[name=refund_mode][value='+(r.mode||'credit')+']'); if(m) m.checked=true;
+  document.getElementById('vr_acct').value=r.account_id||'0';
+  vrMode();
+  document.getElementById('vr_price').value = r.mode==='none' ? '' : (r.price!==null ? r.price : '');
+  document.getElementById('vr_amt').value = r.mode==='none' ? '' : r.refund;
+  document.getElementById('vr_hint').textContent = 'Editing the return of '+r.qty+' pcs from '+r.date+'. Up to '+VR_ONHAND+' pcs can be returned (the shelf plus these '+r.qty+').';
+  vrNote(r.qty, vrFifoCost(r.qty));
   document.getElementById('vrModal').classList.add('open');
 }
 function closeVReturn(){document.getElementById('vrModal').classList.remove('open');}

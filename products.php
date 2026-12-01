@@ -205,6 +205,55 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && ($_POST['_action'] ?? '')==='unvendor
   $returnTo = (str_starts_with($returnTo,'product_detail.php?') || str_starts_with($returnTo,'products.php?')) ? $returnTo : 'products.php';
   header('Location: '.$returnTo); exit;
 }
+/* ---- edit a damaged / sample entry (qty + reason), keeping its date ---- */
+if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['edit_damage','edit_sample'], true)) {
+  check_csrf();
+  $isDmg = $_POST['_action'] === 'edit_damage';
+  if (!can_manage_stock_adjustments()) { flash('Only Admins and Managers can edit '.($isDmg?'damage':'sample').' entries.'); header('Location: products.php'); exit; }
+  $eid = (int)($_POST['entry_id'] ?? 0);
+  $qty = max(0, (int)($_POST['qty'] ?? 0));
+  $reason = trim((string)($_POST['reason'] ?? ''));
+  $r = $isDmg ? edit_damage_stock($eid, $qty, $reason) : edit_sample_stock($eid, $qty, $reason);
+  $what = $isDmg ? 'Damage' : 'Sample';
+  if (!$r) flash("$what entry not found — it may have already been removed.");
+  elseif ($r['deleted']) { log_activity("$what entry #$eid set to 0 — removed, stock restored", 'Stock'); flash("$what entry removed — stock restored."); }
+  else {
+    log_activity("Edited ".strtolower($what)." entry #$eid (product #{$r['product_id']}): {$r['old_qty']} → {$r['qty']} pcs", 'Stock');
+    flash("✏ $what entry updated: {$r['old_qty']} → {$r['qty']} pcs (".money($r['value'])." at cost).".($r['qty']<$qty?' (capped to stock on hand)':''));
+  }
+  $returnTo = trim((string)($_POST['return_to'] ?? ''));
+  $returnTo = (str_starts_with($returnTo,'product_detail.php?') || str_starts_with($returnTo,'products.php?')) ? $returnTo : 'products.php';
+  header('Location: '.$returnTo); exit;
+}
+/* ---- edit a vendor return (qty, vendor, price/refund, how, reason), keeping its date ---- */
+if ($_SERVER['REQUEST_METHOD']==='POST' && ($_POST['_action'] ?? '')==='edit_vendor_return') {
+  check_csrf();
+  if (!can_manage_stock_adjustments()) { flash('Only Admins and Managers can edit a vendor return.'); header('Location: products.php'); exit; }
+  $rid = (int)($_POST['return_id'] ?? 0);
+  $qty = max(0, (int)($_POST['qty'] ?? 0));
+  $reason = trim((string)($_POST['reason'] ?? ''));
+  $supplierId = (int)($_POST['supplier_id'] ?? 0);
+  $mode = (string)($_POST['refund_mode'] ?? 'credit');
+  $refundRaw = trim((string)($_POST['refund_amount'] ?? ''));
+  $priceRaw = trim((string)($_POST['return_price'] ?? ''));
+  $accountId = (int)($_POST['account_id'] ?? 0);
+  if (!$supplierId) flash('Pick the vendor you are returning the stock to.');
+  elseif ($mode==='cash' && !$accountId) flash('Pick the account the refund was received in.');
+  else {
+    $r = edit_vendor_return($rid, $qty, $reason, $supplierId, $refundRaw===''?null:(float)$refundRaw, $mode, $accountId, $priceRaw===''?null:(float)$priceRaw);
+    if (!$r) flash('Vendor return not found — it may have already been removed.');
+    elseif ($r['deleted']) { log_activity("Vendor return #$rid set to 0 — removed, stock restored", 'Stock'); flash('Vendor return removed — stock restored and the refund/credit removed.'); }
+    else {
+      $vname = (string)val("SELECT name FROM suppliers WHERE id=?", [$supplierId]);
+      $atPrice = ($r['mode']!=='none' && $r['price']!==null) ? ' @ '.money($r['price']).'/pc' : '';
+      log_activity("Edited vendor return #$rid (product #{$r['product_id']}): {$r['old_qty']} → {$r['qty']} pcs to $vname$atPrice, refund ".money($r['refund']), 'Stock');
+      flash("✏ Vendor return updated: {$r['qty']} pcs to $vname$atPrice · ".($r['mode']==='none' ? 'no refund' : money($r['refund'])).'.'.($r['qty']<$qty?' (capped to stock on hand)':''));
+    }
+  }
+  $returnTo = trim((string)($_POST['return_to'] ?? ''));
+  $returnTo = (str_starts_with($returnTo,'product_detail.php?') || str_starts_with($returnTo,'products.php?')) ? $returnTo : 'products.php';
+  header('Location: '.$returnTo); exit;
+}
 if ($_SERVER['REQUEST_METHOD']==='POST' && ($_POST['_action'] ?? '')==='bulk_category') {
   check_csrf();
   $ids = array_filter(array_map('intval', explode(',', (string)($_POST['ids'] ?? ''))));

@@ -230,6 +230,20 @@ function _stock_pool_remove($table, $id, $reverseNote) {
   return $d;
 }
 
+/* edit a pool entry (damaged / sample): put the old units back, take the new qty out
+   FIFO again, keep the original date. Returns the new row info, or null if not found.
+   A qty of 0 simply deletes the entry. */
+function _stock_pool_edit($table, $id, $newQty, $reason, $reverseNote) {
+  $d = row("SELECT * FROM `$table` WHERE id=?", [(int)$id]);
+  if (!$d) return null;
+  _stock_pool_remove($table, (int)$id, $reverseNote);
+  $res = _stock_pool_add($table, (int)$d['product_id'], max(0, (int)$newQty), $reason);
+  if (!$res) return ['product_id'=>(int)$d['product_id'], 'qty'=>0, 'old_qty'=>(int)$d['qty'], 'deleted'=>true];
+  $nid = (int)val("SELECT MAX(id) FROM `$table` WHERE product_id=?", [(int)$d['product_id']]);
+  q("UPDATE `$table` SET created_at=? WHERE id=?", [$d['created_at'], $nid]);
+  return $res + ['id'=>$nid, 'product_id'=>(int)$d['product_id'], 'old_qty'=>(int)$d['qty'], 'deleted'=>false];
+}
+
 /* ---- Damaged stock: courier returns that came back broken/unsellable.
    A genuine loss — written off at cost instead of silently vanishing. ---- */
 function ensure_stock_damage() {
@@ -249,6 +263,7 @@ function ensure_stock_damage() {
    removed (capped to what's on hand), or null if there was nothing to remove */
 function damage_stock($pid, $qty, $reason='') { ensure_stock_damage(); return _stock_pool_add('stock_damage', $pid, $qty, $reason); }
 function undamage_stock($damageId) { ensure_stock_damage(); return _stock_pool_remove('stock_damage', $damageId, 'Damage reversed'); }
+function edit_damage_stock($damageId, $qty, $reason) { ensure_stock_damage(); return _stock_pool_edit('stock_damage', $damageId, $qty, $reason, 'Damage edited'); }
 
 /* ---- Sample / office stock: units kept aside as samples/demo/photography
    stock. Still a real asset (NOT a loss) — just excluded from what's free
@@ -268,6 +283,7 @@ function ensure_stock_samples() {
 }
 function sample_stock($pid, $qty, $reason='') { ensure_stock_samples(); return _stock_pool_add('stock_samples', $pid, $qty, $reason); }
 function unsample_stock($sampleId) { ensure_stock_samples(); return _stock_pool_remove('stock_samples', $sampleId, 'Sample reversed'); }
+function edit_sample_stock($sampleId, $qty, $reason) { ensure_stock_samples(); return _stock_pool_edit('stock_samples', $sampleId, $qty, $reason, 'Sample edited'); }
 
 /* ---- Return to vendor: slow-moving stock sent back to the supplier.
    Units leave the oldest FIFO batches at real cost (same pool mechanism as
@@ -334,6 +350,22 @@ function vendor_return_stock($pid, $qty, $reason, $supplierId, $refund, $mode, $
   q("UPDATE stock_vendor_returns SET supplier_id=?, refund_amount=?, return_price=?, refund_mode=?, account_id=?, bank_txn_id=?, ledger_id=? WHERE id=?",
     [$supplierId, $refund, $unitPrice, $mode, $accountId, $txnId, $ledgerId, $rid]);
   return $res + ['id'=>$rid, 'refund'=>$refund, 'price'=>$unitPrice, 'mode'=>$mode, 'credited'=>$credited];
+}
+/* edit a vendor return: undo it (stock + ledger/bank rows back), redo it with the new
+   values, and keep the original date on the return and its ledger / bank entry */
+function edit_vendor_return($returnId, $qty, $reason, $supplierId, $refund, $mode, $accountId, $price = null) {
+  ensure_vendor_returns();
+  $old = row("SELECT * FROM stock_vendor_returns WHERE id=?", [(int)$returnId]);
+  if (!$old) return null;
+  unvendor_return((int)$returnId);
+  $res = vendor_return_stock((int)$old['product_id'], $qty, $reason, $supplierId, $refund, $mode, $accountId, $price);
+  if (!$res) return ['product_id'=>(int)$old['product_id'], 'qty'=>0, 'deleted'=>true];
+  $day = substr((string)$old['created_at'], 0, 10);
+  q("UPDATE stock_vendor_returns SET created_at=? WHERE id=?", [$old['created_at'], (int)$res['id']]);
+  $nr = row("SELECT ledger_id, bank_txn_id FROM stock_vendor_returns WHERE id=?", [(int)$res['id']]);
+  if ((int)($nr['ledger_id'] ?? 0))   { try { q("UPDATE payee_ledger SET entry_date=? WHERE id=?", [$day, (int)$nr['ledger_id']]); } catch (Exception $e) {} }
+  if ((int)($nr['bank_txn_id'] ?? 0)) { try { q("UPDATE bank_txns SET txn_date=? WHERE id=?", [$day, (int)$nr['bank_txn_id']]); } catch (Exception $e) {} }
+  return $res + ['product_id'=>(int)$old['product_id'], 'old_qty'=>(int)$old['qty'], 'deleted'=>false];
 }
 function unvendor_return($returnId) {
   ensure_vendor_returns();

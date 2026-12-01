@@ -174,18 +174,20 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && ($_POST['_action'] ?? '')==='vendor_r
   $supplierId=(int)($_POST['supplier_id'] ?? 0);
   $mode=(string)($_POST['refund_mode'] ?? 'credit');
   $refundRaw=trim((string)($_POST['refund_amount'] ?? ''));
+  $priceRaw=trim((string)($_POST['return_price'] ?? ''));
   $accountId=(int)($_POST['account_id'] ?? 0);
   if (!$supplierId) { flash('Pick the vendor you are returning the stock to.'); }
   elseif ($mode==='cash' && !$accountId) { flash('Pick the account the refund was received in.'); }
   else {
-    $res = vendor_return_stock($pid,$qty,$reason,$supplierId,$refundRaw===''?null:(float)$refundRaw,$mode,$accountId);
+    $res = vendor_return_stock($pid,$qty,$reason,$supplierId,$refundRaw===''?null:(float)$refundRaw,$mode,$accountId,$priceRaw===''?null:(float)$priceRaw);
     if ($res) {
       $vname=(string)val("SELECT name FROM suppliers WHERE id=?",[$supplierId]);
+      $atPrice = ($res['mode']!=='none' && $res['price']!==null) ? ' @ '.money($res['price']).'/pc' : '';
       $money = $res['mode']==='none' ? 'no refund'
              : ($res['mode']==='cash' ? money($res['refund']).' refunded to account'
              : ($res['credited'] ? money($res['refund']).' credited to '.$vname.'\'s ledger' : money($res['refund']).' credit noted ('.$vname.' has no linked Payee ledger)'));
-      log_activity("Returned {$res['qty']} pcs of product #$pid to vendor $vname (".money($res['value'])." at cost, $money)".($reason?" — $reason":''),'Stock');
-      flash("↩ Returned {$res['qty']} pcs to $vname — ".money($res['value'])." at cost · $money.".($res['qty']<$qty?' (capped to stock on hand)':''));
+      log_activity("Returned {$res['qty']} pcs of product #$pid to vendor $vname".$atPrice." (".money($res['value'])." at cost, $money)".($reason?" — $reason":''),'Stock');
+      flash("↩ Returned {$res['qty']} pcs to $vname".$atPrice." — ".money($res['value'])." at cost · $money.".($res['qty']<$qty?' (capped to stock on hand)':''));
     } else flash('Nothing to return — check the quantity and stock on hand.');
   }
   $returnTo = trim((string)($_POST['return_to'] ?? ''));

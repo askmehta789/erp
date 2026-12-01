@@ -295,15 +295,19 @@ function ensure_vendor_returns() {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         INDEX(product_id), INDEX(supplier_id))");
   } catch (Exception $e) {}
+  /* the price per pc the vendor took the stock back at (refund ÷ qty) */
+  try { q("ALTER TABLE stock_vendor_returns ADD COLUMN IF NOT EXISTS return_price DECIMAL(12,2) NULL"); } catch (Exception $e) {}
 }
 /* returns ['id','qty','unit_cost','value','refund','mode','credited'] or null */
-function vendor_return_stock($pid, $qty, $reason, $supplierId, $refund, $mode, $accountId) {
+function vendor_return_stock($pid, $qty, $reason, $supplierId, $refund, $mode, $accountId, $price = null) {
   ensure_vendor_returns();
   $mode = in_array($mode, ['credit','cash','none'], true) ? $mode : 'credit';
   $res = _stock_pool_add('stock_vendor_returns', $pid, $qty, $reason);
   if (!$res) return null;
   $rid = (int)val("SELECT MAX(id) FROM stock_vendor_returns WHERE product_id=?", [(int)$pid]);
   /* refund defaults to what the units cost us; a vendor may refund less (restocking fee etc.) */
+  /* a per-pc return price wins when no total was typed: refund = pcs actually returned × price */
+  if (($refund === null || $refund === '') && $price !== null && (float)$price >= 0) $refund = round((float)$price * (int)$res['qty'], 2);
   $refund = ($refund === null || $refund === '' || (float)$refund < 0) ? (float)$res['value'] : round((float)$refund, 2);
   if ($mode === 'none') $refund = 0;
   $supplierId = (int)$supplierId ?: null;
@@ -326,9 +330,10 @@ function vendor_return_stock($pid, $qty, $reason, $supplierId, $refund, $mode, $
       [$accountId, date('Y-m-d'), $refund, 'Vendor refund', $label]);
     $txnId = (int)db()->lastInsertId();
   }
-  q("UPDATE stock_vendor_returns SET supplier_id=?, refund_amount=?, refund_mode=?, account_id=?, bank_txn_id=?, ledger_id=? WHERE id=?",
-    [$supplierId, $refund, $mode, $accountId, $txnId, $ledgerId, $rid]);
-  return $res + ['id'=>$rid, 'refund'=>$refund, 'mode'=>$mode, 'credited'=>$credited];
+  $unitPrice = ($mode === 'none' || (int)$res['qty'] <= 0) ? null : round($refund / (int)$res['qty'], 2);
+  q("UPDATE stock_vendor_returns SET supplier_id=?, refund_amount=?, return_price=?, refund_mode=?, account_id=?, bank_txn_id=?, ledger_id=? WHERE id=?",
+    [$supplierId, $refund, $unitPrice, $mode, $accountId, $txnId, $ledgerId, $rid]);
+  return $res + ['id'=>$rid, 'refund'=>$refund, 'price'=>$unitPrice, 'mode'=>$mode, 'credited'=>$credited];
 }
 function unvendor_return($returnId) {
   ensure_vendor_returns();

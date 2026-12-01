@@ -455,13 +455,14 @@ require __DIR__.'/includes/header.php';
   <h3>↩ Returned to Vendor</h3>
   <?php if($vReturns): ?>
   <div class="muted" style="font-size:11.5px;margin-bottom:8px">Lifetime: <b style="color:var(--ink)"><?= number_format($vReturnQty) ?> pcs</b> sent back (<?= money($vReturnVal) ?> at cost) · <b style="color:var(--ink)"><?= money($vReturnRefund) ?></b> refunded / credited<?= $vReturnVal-$vReturnRefund>0.5 ? ' · <b style="color:var(--red)">'.money($vReturnVal-$vReturnRefund).'</b> not recovered' : '' ?>.</div>
-  <div class="table-wrap"><table class="tbl num-tbl"><thead><tr><th>Date</th><th style="text-align:left">Vendor</th><th>Qty</th><th>Cost</th><th>Refund</th><th style="text-align:left">How</th><th style="text-align:left">Reason</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table class="tbl num-tbl"><thead><tr><th>Date</th><th style="text-align:left">Vendor</th><th>Qty</th><th>Cost</th><th>Price/pc</th><th>Refund</th><th style="text-align:left">How</th><th style="text-align:left">Reason</th><th></th></tr></thead><tbody>
     <?php foreach($vReturns as $d): $cv=(int)$d['qty']*(float)$d['unit_cost']; ?>
     <tr>
       <td><?= e(date('d M Y',strtotime($d['created_at']))) ?></td>
       <td style="text-align:left;font-weight:700"><?= e($d['vendor'] ?: '—') ?></td>
       <td style="font-weight:800"><?= (int)$d['qty'] ?></td>
-      <td><?= money($cv) ?></td>
+      <td><?= money($cv) ?><div class="muted" style="font-size:10.5px"><?= money((float)$d['unit_cost']) ?>/pc</div></td>
+      <td style="font-weight:700"><?php $rp = $d['return_price'] !== null ? (float)$d['return_price'] : ((int)$d['qty'] > 0 && (float)$d['refund_amount'] > 0 ? (float)$d['refund_amount'] / (int)$d['qty'] : null); ?><?= $rp !== null && $d['refund_mode'] !== 'none' ? money($rp) : '—' ?></td>
       <td style="color:<?= (float)$d['refund_amount']+0.5<$cv?'var(--amber)':'var(--green)' ?>;font-weight:700"><?= (float)$d['refund_amount']>0?money($d['refund_amount']):'—' ?></td>
       <td style="text-align:left" class="muted"><?= $d['refund_mode']==='cash' ? 'Refund → '.e($d['account'] ?: 'account') : ($d['refund_mode']==='none' ? 'No refund' : ((int)$d['ledger_id'] ? 'Vendor credit (ledger)' : 'Credit (no payee linked)')) ?></td>
       <td style="text-align:left" class="muted"><?= e($d['reason']) ?></td>
@@ -636,7 +637,8 @@ require __DIR__.'/includes/header.php';
           <label><input type="radio" name="refund_mode" value="cash" onchange="vrMode()"> <span><b>Refund received</b><small>money into an account</small></span></label>
           <label><input type="radio" name="refund_mode" value="none" onchange="vrMode()"> <span><b>No refund</b><small>stock only</small></span></label>
         </div></div>
-      <div id="vr_amt_wrap"><label>Refund amount (Rs.)</label><input type="number" step="any" min="0" name="refund_amount" id="vr_amt" placeholder="= stock cost"></div>
+      <div id="vr_price_wrap"><label>Return price per pc (Rs.)</label><input type="number" step="any" min="0" name="return_price" id="vr_price" placeholder="= cost per pc" oninput="vrFrom('price')"></div>
+      <div id="vr_amt_wrap"><label>Total refund (Rs.)</label><input type="number" step="any" min="0" name="refund_amount" id="vr_amt" placeholder="= stock cost" oninput="vrFrom('total')"></div>
       <div id="vr_acct_wrap" style="display:none"><label>Received in account *</label><select name="account_id" id="vr_acct"><option value="0">—</option>
         <?php foreach($vrAccounts as $A): ?><option value="<?= (int)$A['id'] ?>"><?= $A['kind']==='cash'?'💵':'🏦' ?> <?= e($A['name']) ?></option><?php endforeach; ?></select></div>
       <div class="full muted" style="font-size:12px;font-weight:700" id="vr_cost"></div>
@@ -697,7 +699,7 @@ function vrRs(n){ return 'Rs. '+Math.round(n).toLocaleString('en-IN'); }
 function openVReturn(onHand){
   VR_ONHAND=onHand||0;
   document.getElementById('vr_qty').value=''; document.getElementById('vr_qty').max=VR_ONHAND||'';
-  document.getElementById('vr_amt').value='';
+  document.getElementById('vr_amt').value=''; document.getElementById('vr_price').value='';
   document.getElementById('vr_hint').textContent = VR_ONHAND+' pcs on the shelf. Units leave the oldest batches first, at what they cost you.';
   document.querySelector('#vrModal input[name=refund_mode][value=credit]').checked=true; vrMode(); vrCalc();
   document.getElementById('vrModal').classList.add('open');
@@ -706,6 +708,7 @@ function closeVReturn(){document.getElementById('vrModal').classList.remove('ope
 function vrMode(){
   var m=document.querySelector('#vrModal input[name=refund_mode]:checked').value;
   document.getElementById('vr_amt_wrap').style.display = m==='none'?'none':'';
+  document.getElementById('vr_price_wrap').style.display = m==='none'?'none':'';
   document.getElementById('vr_acct_wrap').style.display = m==='cash'?'':'none';
   vrCalc();
 }
@@ -715,7 +718,26 @@ function vrCalc(){
   if(VR_ONHAND && q>VR_ONHAND){ el.style.color='var(--red)'; el.textContent='Only '+VR_ONHAND+' pcs on the shelf.'; return; }
   var c=vrFifoCost(q); el.style.color='var(--muted)';
   document.getElementById('vr_amt').placeholder=Math.round(c);
-  el.textContent='Stock cost of these '+q+' pcs: '+vrRs(c)+' — leave the refund blank to use this.';
+  document.getElementById('vr_price').placeholder=Math.round(c/q*100)/100;
+  /* qty changed: keep the per-pc price and recompute the total */
+  var pr=document.getElementById('vr_price').value;
+  if(pr!=='') document.getElementById('vr_amt').value=Math.round(parseFloat(pr)*q*100)/100;
+  vrNote(q,c);
+}
+/* type a price per pc → total = qty × price; type a total → price per pc = total ÷ qty */
+function vrFrom(which){
+  var q=parseInt(document.getElementById('vr_qty').value)||0, p=document.getElementById('vr_price'), t=document.getElementById('vr_amt');
+  if(q<=0) return;
+  if(which==='price') t.value = p.value==='' ? '' : Math.round(parseFloat(p.value)*q*100)/100;
+  else p.value = t.value==='' ? '' : Math.round(parseFloat(t.value)/q*100)/100;
+  vrNote(q,vrFifoCost(q));
+}
+function vrNote(q,c){
+  var el=document.getElementById('vr_cost'), t=document.getElementById('vr_amt').value;
+  if(t===''){ el.style.color='var(--muted)'; el.textContent='Stock cost of these '+q+' pcs: '+vrRs(c)+' ('+vrRs(c/q)+'/pc) — leave the price blank to return at cost.'; return; }
+  var d=parseFloat(t)-c;
+  el.style.color = d<-0.5 ? 'var(--amber)' : 'var(--green)';
+  el.textContent='Returning '+q+' pcs @ '+vrRs(parseFloat(t)/q)+'/pc = '+vrRs(parseFloat(t))+' · cost '+vrRs(c)+(Math.abs(d)<0.5?' (at cost)':(d<0?' · '+vrRs(-d)+' loss':' · '+vrRs(d)+' more than cost'));
 }
 function vrCheck(){
   var m=document.querySelector('#vrModal input[name=refund_mode]:checked').value;

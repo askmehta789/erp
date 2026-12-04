@@ -36,7 +36,7 @@ $pName = $pid ? (string)val("SELECT name FROM products WHERE id=?",[$pid]) : '';
 
 /* ---- per-period aggregation ---- */
 $periods=[]; $prod=[]; $prodPeriod=[];
-$ensure=function(&$a,$k){ if(!isset($a[$k])) $a[$k]=['orders'=>0,'oqty'=>0,'ordval'=>0,'delivered'=>0,'units'=>0,'revenue'=>0,'cogs'=>0,'delivery'=>0,'profit'=>0,'ads'=>0,'adsUsd'=>0,'returned'=>0,'runits'=>0,'rloss'=>0,'exchanged'=>0,'exloss'=>0]; };
+$ensure=function(&$a,$k){ if(!isset($a[$k])) $a[$k]=['orders'=>0,'oqty'=>0,'ordval'=>0,'delivered'=>0,'units'=>0,'revenue'=>0,'cogs'=>0,'delivery'=>0,'profit'=>0,'ads'=>0,'adsUsd'=>0,'returned'=>0,'runits'=>0,'rloss'=>0,'exchanged'=>0,'exloss'=>0,'pend'=>0,'pqty'=>0,'pval'=>0]; };
 $Q=['pending'=>0,'processing'=>0,'shipped'=>0,'delivered'=>0,'returned'=>0,'cancelled'=>0,'exchanged'=>0];
 $deep=[];
 foreach($orders as $o){
@@ -80,6 +80,9 @@ foreach($orders as $o){
     $periods[$k]['exchanged']++; $periods[$k]['profit']-=(float)$o['exchange_charge']; $periods[$k]['exloss']+=(float)$o['exchange_charge'];
     $pn=$o['product_name']?:'(none)'; if(!isset($prod[$pn])) $prod[$pn]=['units'=>0,'revenue'=>0,'profit'=>0];
     $prod[$pn]['profit']-=(float)$o['exchange_charge'];
+  } else {
+    /* still waiting: pending / processing / shipped */
+    $periods[$k]['pend']++; $periods[$k]['pqty']+=$q; $periods[$k]['pval']+=$line;
   }
 }
 /* ad spend per period */
@@ -262,9 +265,9 @@ require __DIR__.'/includes/header.php';
 </div>
 
 <!-- period breakdown table -->
-<div class="panel" style="margin-top:20px"><div class="panel-head"><h2>📅 <?= ucfirst($g) ?> Breakdown</h2><span class="muted" style="font-size:12px"><?= count($periods) ?> <?= $g==='day'?'day':($g==='week'?'week':'month') ?><?= count($periods)==1?'':'s' ?></span></div>
+<div class="panel" style="margin-top:20px"><div class="panel-head"><h2>📅 <?= ucfirst($g) ?> Breakdown</h2><span class="muted" style="font-size:12px"><?= count($periods) ?> <?= $g==='day'?'day':($g==='week'?'week':'month') ?><?= count($periods)==1?'':'s' ?><?php $pT=array_sum(array_column($periods,'pend')); $pQ=array_sum(array_column($periods,'pqty')); if($pT>0): ?> · <b style="color:#d97706">⏳ <?= $pT ?> order<?= $pT>1?'s':'' ?> (<?= number_format($pQ) ?> pcs) still to deliver · <?= money(array_sum(array_column($periods,'pval'))) ?></b><?php endif; ?></span></div>
 <div class="table-wrap"><table class="tbl num-tbl" id="periodTbl"><thead><tr>
-  <th><?= ucfirst($g) ?></th><th class="right">Orders</th><th class="right">Qty Ordered</th><th class="right">Order Value</th><th class="right">Delivered</th><th class="right">Units</th><th class="right">↩ Returned</th><th class="right">Return Loss</th><th class="right">Revenue</th><th class="right">COGS</th><th class="right">Delivery</th><th class="right">Gross Profit</th><th class="right">Ad Spend</th><th class="right">Ad Spend ($)</th><th class="right">Ads/Unit</th><th class="right">Net (after ads)</th><th class="right">ROAS</th><th class="right">Ads/Order</th>
+  <th><?= ucfirst($g) ?></th><th class="right">Orders</th><th class="right">Qty Ordered</th><th class="right">Order Value</th><th class="right">Delivered</th><th class="right" title="Not delivered yet: pending / processing / shipped">⏳ Pending</th><th class="right">Units</th><th class="right">↩ Returned</th><th class="right">Return Loss</th><th class="right">Revenue</th><th class="right">COGS</th><th class="right">Delivery</th><th class="right">Gross Profit</th><th class="right">Ad Spend</th><th class="right">Ad Spend ($)</th><th class="right">Ads/Unit</th><th class="right">Net (after ads)</th><th class="right">ROAS</th><th class="right">Ads/Order</th>
 </tr></thead><tbody>
 <?php foreach($periods as $k=>$p): $net=$p['profit']-$p['ads']; $ro=$p['ads']>0?$p['revenue']/$p['ads']:0; $apo=$p['orders']?$p['ads']/$p['orders']:0; ?>
   <tr<?= $k===$bestPeriod && $bestRev>0?' style="background:var(--green-bg)"':'' ?>>
@@ -273,6 +276,7 @@ require __DIR__.'/includes/header.php';
     <td class="num right"><?= number_format($p['oqty']) ?></td>
     <td class="num right muted"><?= money($p['ordval']) ?></td>
     <td class="num right"><?= $p['delivered'] ?></td>
+    <td class="num right" style="<?= $p['pend']>0?'font-weight:700;color:#d97706':'color:var(--muted)' ?>" title="<?= $p['pend']>0 ? 'Waiting to be delivered · '.money($p['pval']) : '' ?>"><?= $p['pend']>0 ? $p['pend'].' · '.number_format($p['pqty']).' pcs' : '—' ?></td>
     <td class="num right" style="font-weight:700;color:var(--green)"><?= number_format($p['units']) ?></td>
     <td class="num right" style="<?= $p['returned']>0?'font-weight:700;color:var(--red)':'color:var(--muted)' ?>" title="returned/cancelled orders · pieces"><?= $p['returned']>0 ? $p['returned'].' · '.number_format($p['runits']).' pcs' : '—' ?></td>
     <td class="num right" style="<?= $p['rloss']>0?'color:var(--red)':'color:var(--muted)' ?>"><?= $p['rloss']>0?money($p['rloss']):'—' ?></td>
@@ -287,7 +291,7 @@ require __DIR__.'/includes/header.php';
     <td class="num right"><?= $ro>0?number_format($ro,2).'×':'—' ?></td>
     <td class="num right"><?= money(round($apo)) ?></td>
   </tr>
-<?php endforeach; if(!$periods) echo '<tr><td colspan="18"><div class="empty">No data in this range.</div></td></tr>'; ?>
+<?php endforeach; if(!$periods) echo '<tr><td colspan="19"><div class="empty">No data in this range.</div></td></tr>'; ?>
 </tbody></table></div></div>
 
 <!-- monthly report -->
@@ -296,18 +300,19 @@ $mon=[]; $y=date('Y');
 foreach(rows("SELECT o.order_date d, o.status, o.qty, o.sell_price, o.cost_price, o.delivery_charge, o.cancel_charge
               FROM orders o WHERE YEAR(o.order_date)=? $pw",[$y]) as $o){
   $m=(int)substr($o['d'],5,2);
-  if(!isset($mon[$m])) $mon[$m]=['q'=>0,'rev'=>0,'del'=>0,'gross'=>0];
+  if(!isset($mon[$m])) $mon[$m]=['q'=>0,'rev'=>0,'del'=>0,'gross'=>0,'po'=>0,'pq'=>0,'pv'=>0];
   if($o['status']==='delivered'){ $q=(int)$o['qty'];
     $mon[$m]['q']+=$q; $mon[$m]['rev']+=(float)$o['sell_price']*$q; $mon[$m]['del']+=(float)$o['delivery_charge'];
     $mon[$m]['gross']+=((float)$o['sell_price']-(float)$o['cost_price'])*$q-(float)$o['delivery_charge'];
   } elseif(in_array($o['status'],['returned','cancelled'],true)) $mon[$m]['gross']-=(float)$o['cancel_charge'];
+  elseif($o['status']!=='exchanged'){ $pq=(int)$o['qty']; $mon[$m]['po']++; $mon[$m]['pq']+=$pq; $mon[$m]['pv']+=(float)$o['sell_price']*$pq; }
 }
 $adsMon=[];
 foreach(($ch === 'daraz' ? $darazAds($y.'-01-01',$y.'-12-31') : rows("SELECT expense_date, amount, category, COALESCE(product,'') product FROM expenses WHERE YEAR(expense_date)=?",[$y])) as $e){
   $cat=strtolower((string)$e['category']); $isAd=false; foreach($adKw as $kw){ if(strpos($cat,$kw)!==false){$isAd=true;break;} }
   if($isAd && $adFits($e)){ $m=(int)substr($e['expense_date'],5,2); $adsMon[$m]=($adsMon[$m]??0)+(float)$e['amount']; }
 }
-$GT=['q'=>0,'rev'=>0,'del'=>0,'gross'=>0,'ads'=>0,'net'=>0];
+$GT=['q'=>0,'rev'=>0,'del'=>0,'gross'=>0,'ads'=>0,'net'=>0,'po'=>0,'pq'=>0,'pv'=>0];
 ?>
 <style>
 .mon-row{cursor:pointer;transition:background .12s}
@@ -322,11 +327,11 @@ $GT=['q'=>0,'rev'=>0,'del'=>0,'gross'=>0,'ads'=>0,'net'=>0];
   <span class="muted" style="font-size:12px">click a month to open it in a new tab</span>
   <button class="btn btn-sm" onclick="tblCsvX('monTbl','monthly-report')">⬇ CSV</button></div>
 <div class="table-wrap"><table class="tbl num-tbl" id="monTbl"><thead><tr>
-  <th>Month</th><th class="right">Quantity</th><th class="right">Revenue</th><th class="right">Revenue ($)</th><th class="right">Delivery Charges</th><th class="right">Profit without Ads</th><th class="right">Ads Spent</th><th class="right">Ads ($)</th><th class="right">Net Profit</th><th class="right">Net ($)</th>
+  <th>Month</th><th class="right">Quantity</th><th class="right" title="Not delivered yet: pending / processing / shipped">⏳ Pending</th><th class="right">Revenue</th><th class="right">Revenue ($)</th><th class="right">Delivery Charges</th><th class="right">Profit without Ads</th><th class="right">Ads Spent</th><th class="right">Ads ($)</th><th class="right">Net Profit</th><th class="right">Net ($)</th>
 </tr></thead><tbody>
 <?php for($m=1;$m<=12;$m++): if(!isset($mon[$m]) && !isset($adsMon[$m])) continue;
-  $v=$mon[$m]??['q'=>0,'rev'=>0,'del'=>0,'gross'=>0]; $ads=$adsMon[$m]??0; $net=$v['gross']-$ads;
-  $GT['q']+=$v['q'];$GT['rev']+=$v['rev'];$GT['del']+=$v['del'];$GT['gross']+=$v['gross'];$GT['ads']+=$ads;$GT['net']+=$net;
+  $v=$mon[$m]??['q'=>0,'rev'=>0,'del'=>0,'gross'=>0,'po'=>0,'pq'=>0,'pv'=>0]; $ads=$adsMon[$m]??0; $net=$v['gross']-$ads;
+  $GT['q']+=$v['q'];$GT['rev']+=$v['rev'];$GT['del']+=$v['del'];$GT['gross']+=$v['gross'];$GT['ads']+=$ads;$GT['net']+=$net;$GT['po']+=$v['po'];$GT['pq']+=$v['pq'];$GT['pv']+=$v['pv'];
   /* click a month → this same Analytics page for just that month (day by day), in a new tab */
   $mFrom=sprintf('%04d-%02d-01',$y,$m); $mTo=date('Y-m-t',strtotime($mFrom));
   $mUrl='analytics.php?'.http_build_query(array_filter(['from'=>$mFrom,'to'=>$mTo,'g'=>'day','pid'=>$pid?:null,'ch'=>$ch!=='all'?$ch:null]));
@@ -334,6 +339,7 @@ $GT=['q'=>0,'rev'=>0,'del'=>0,'gross'=>0,'ads'=>0,'net'=>0];
   <tr class="mon-row<?= $mOn?' mon-on':'' ?>" onclick="if(!event.target.closest('a'))window.open('<?= e($mUrl) ?>','_blank')" title="Open <?= e(date('F Y',strtotime($mFrom))) ?> in a new tab">
     <td><a href="<?= e($mUrl) ?>" target="_blank" rel="noopener" class="mon-link"><b><?= date('M', mktime(0,0,0,$m,1)) ?></b> <span class="mon-go"></span></a></td>
     <td class="num right" style="font-weight:700"><?= number_format($v['q']) ?></td>
+    <td class="num right" style="<?= $v['po']>0?'font-weight:700;color:#d97706':'color:var(--muted)' ?>" title="<?= $v['po']>0?'Waiting to be delivered · '.money($v['pv']):'' ?>"><?= $v['po']>0 ? $v['po'].' · '.number_format($v['pq']).' pcs' : '—' ?></td>
     <td class="num right"><?= money($v['rev']) ?></td>
     <td class="num right muted"><?= usd($v['rev']) ?></td>
     <td class="num right muted"><?= money($v['del']) ?></td>
@@ -347,6 +353,7 @@ $GT=['q'=>0,'rev'=>0,'del'=>0,'gross'=>0,'ads'=>0,'net'=>0];
   <tr style="border-top:2px solid var(--border);background:rgba(59,130,246,.06)">
     <td><b>Grand Total</b></td>
     <td class="num right" style="font-weight:800"><?= number_format($GT['q']) ?></td>
+    <td class="num right" style="font-weight:800;color:<?= $GT['po']>0?'#d97706':'var(--muted)' ?>" title="<?= $GT['po']>0?'Waiting to be delivered · '.money($GT['pv']):'' ?>"><?= $GT['po']>0 ? $GT['po'].' · '.number_format($GT['pq']).' pcs' : '—' ?></td>
     <td class="num right" style="font-weight:800"><?= money($GT['rev']) ?></td>
     <td class="num right" style="font-weight:700"><?= usd($GT['rev']) ?></td>
     <td class="num right" style="font-weight:700"><?= money($GT['del']) ?></td>

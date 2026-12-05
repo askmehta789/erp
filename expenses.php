@@ -27,8 +27,42 @@ function ads_autobill_sync($expenseId, $isAdsCategory, $date, $amountRs, $produc
   }
 }
 }
+/* ---- AI Subscriptions (ChatGPT, Claude, Google …) ----
+   category 'AI Subscription', paid in $, the tool is kept in expenses.ai_tool and the
+   vendor who pays it for us in expenses.vendor_id — that vendor gets an auto "due" in
+   Payees (like Ads), so we pay them back from the Payees page. */
+const AI_CAT = 'AI Subscription';
+try { q("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS ai_tool VARCHAR(60) NULL"); } catch (Exception $e) {}
+try { q("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS vendor_id INT NULL"); } catch (Exception $e) {}
+function ai_autobill_sync($expenseId, $date, $amountRs, $tool, $usd, $payeeId){
+  ensure_payees();
+  $existingDue = row("SELECT id FROM payee_ledger WHERE ref_expense_id=? AND type='due'",[$expenseId]);
+  if (!$payeeId) { if ($existingDue) q("DELETE FROM payee_ledger WHERE id=?",[(int)$existingDue['id']]); return; }
+  $label='AI — '.($tool?:'Subscription').($usd? ' ($'.rtrim(rtrim(number_format((float)$usd,2),'0'),'.').')' : '');
+  if ($existingDue) q("UPDATE payee_ledger SET payee_id=?, entry_date=?, amount=?, label=?, product=NULL WHERE id=?",[(int)$payeeId,$date,(float)$amountRs,$label,(int)$existingDue['id']]);
+  else q("INSERT INTO payee_ledger(payee_id,entry_date,type,amount,label,ref_expense_id) VALUES(?,?,?,?,?,?)",[(int)$payeeId,$date,'due',(float)$amountRs,$label,(int)$expenseId]);
+}
+/* one place that keeps an expense's vendor due right, whatever its category */
+function expense_autobill($id, $category, $date, $rs, $product, $usd){
+  if (strcasecmp(trim($category), AI_CAT)===0) {
+    $tool = trim($_POST['ai_tool_other'] ?? '') ?: trim($_POST['ai_tool'] ?? '');
+    $vid  = (int)($_POST['ai_vendor'] ?? 0);
+    q("UPDATE expenses SET ai_tool=?, vendor_id=? WHERE id=?",[$tool?:null, $vid?:null, (int)$id]);
+    if ($vid) set_setting('ai_payee_id',$vid);
+    ai_autobill_sync((int)$id, $date, $rs, $tool, $usd, $vid);
+  } else {
+    try { q("UPDATE expenses SET ai_tool=NULL, vendor_id=NULL WHERE id=?",[(int)$id]); } catch (Exception $e) {}
+    ads_autobill_sync($id, strcasecmp(trim($category),'Ads')===0, $date, $rs, $product, $usd);
+  }
+}
 $RATE=(float)setting('usd_rate', USD_RATE);
 if ($_SERVER['REQUEST_METHOD']==='POST') {
+  /* an AI Subscription needs a tool; its description is filled in from it */
+  if (in_array($_POST['_action']??'',['add','edit'],true) && strcasecmp(trim($_POST['category']??''),AI_CAT)===0) {
+    $aiTool = trim($_POST['ai_tool_other'] ?? '') ?: trim($_POST['ai_tool'] ?? '');
+    if ($aiTool==='') { flash('Pick which AI tool this subscription is for.'); header('Location: expenses.php'); exit; }
+    if (trim($_POST['description']??'')==='') $_POST['description'] = $aiTool.' subscription';
+  }
   check_csrf(); $a=$_POST['_action']??'';
   if ($a==='ads_list') {
     /* save which products are currently running ads (called by fetch from the Add Expense card) */
@@ -70,7 +104,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       $tid = expense_bank_sync($updatedExp, $acc);
       q("UPDATE expenses SET account_id=?, bank_txn_id=? WHERE id=?",[$acc,$tid,$id]);
 
-      ads_autobill_sync($id, strcasecmp(trim($category),'Ads')===0, $expDate, $rs, trim($product ?? ''), $usd);
+      expense_autobill($id, $category, $expDate, $rs, trim($product ?? ''), $usd);
 
       log_activity('Edited expense #'.$id,'Expenses'); flash('Expense updated.');
     } catch (Exception $ex) { flash('Error saving expense: '.$ex->getMessage()); }
@@ -130,7 +164,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         $tid = expense_bank_sync($newExp, $acc);
         q("UPDATE expenses SET account_id=?, bank_txn_id=? WHERE id=?",[$acc,$tid,$newExpId]);
       }
-      ads_autobill_sync($newExpId, strcasecmp(trim($category),'Ads')===0, $expDate, $rs, trim($product ?? ''), $usd);
+      expense_autobill($newExpId, $category, $expDate, $rs, trim($product ?? ''), $usd);
       log_activity('Added expense','Expenses'); flash('Expense added.');
     } catch (Exception $ex) { flash('Error saving expense: '.$ex->getMessage()); }
   }
@@ -157,7 +191,25 @@ $cashBal=$openCash-$cash; $bankBal=$openBank-$bank;
 $byCat=[]; foreach($ex as $e){ $byCat[$e['category']]=($byCat[$e['category']]??0)+$e['amount']; } arsort($byCat);
 $catMax=$byCat?max($byCat):1;
 $adsByProd=[]; foreach($ex as $e){ if($e['category']==='Ads'&&$e['product']) $adsByProd[$e['product']]=($adsByProd[$e['product']]??0)+$e['amount']; } arsort($adsByProd);
-$cats=['Ads','Office','Rent','Utilities','Delivery','Other','Stock Purchase'];
+$cats=['Ads',AI_CAT,'Office','Rent','Utilities','Delivery','Other','Stock Purchase'];
+/* AI subscriptions: tools, last price, vendors, this-month and lifetime spend */
+ensure_payees();
+$aiPayees = rows("SELECT id,name FROM payees ORDER BY name");
+$aiPayeeId = (int)setting('ai_payee_id',0);
+$AI = [];   /* tool => [last_usd,last_date,month_usd,month_rs,total_usd,total_rs,count,vendor] */
+foreach(['ChatGPT','Claude','Google Gemini'] as $t) $AI[$t]=['last_usd'=>0,'last_date'=>'','month_usd'=>0,'month_rs'=>0,'total_usd'=>0,'total_rs'=>0,'count'=>0,'vendor'=>0];
+foreach(rows("SELECT expense_date, amount, COALESCE(usd_amount,0) usd, COALESCE(ai_tool,'') tool, COALESCE(vendor_id,0) vid FROM expenses WHERE category=? ORDER BY expense_date, id",[AI_CAT]) as $r){
+  $t = $r['tool'] ?: 'Other';
+  if(!isset($AI[$t])) $AI[$t]=['last_usd'=>0,'last_date'=>'','month_usd'=>0,'month_rs'=>0,'total_usd'=>0,'total_rs'=>0,'count'=>0,'vendor'=>0];
+  $u = (float)$r['usd']>0 ? (float)$r['usd'] : (float)$r['amount']/max(1,$RATE);
+  $AI[$t]['last_usd']=$u; $AI[$t]['last_date']=$r['expense_date']; $AI[$t]['vendor']=(int)$r['vid'];
+  $AI[$t]['total_usd']+=$u; $AI[$t]['total_rs']+=(float)$r['amount']; $AI[$t]['count']++;
+  if(substr($r['expense_date'],0,7)===date('Y-m')){ $AI[$t]['month_usd']+=$u; $AI[$t]['month_rs']+=(float)$r['amount']; }
+}
+$aiMonthUsd=array_sum(array_column($AI,'month_usd')); $aiMonthRs=array_sum(array_column($AI,'month_rs'));
+$aiTotalUsd=array_sum(array_column($AI,'total_usd')); $aiTotalRs=array_sum(array_column($AI,'total_rs'));
+$aiColors = ['ChatGPT'=>'#10a37f','Claude'=>'#d97757','Google Gemini'=>'#4285f4'];
+function ai_color($t,$m){ return $m[$t] ?? ['#7c3aed','#0891b2','#db2777','#ea580c','#4f46e5'][abs(crc32($t))%5]; }
 $allCats = rows("SELECT DISTINCT category FROM expenses WHERE category IS NOT NULL AND category<>'' ORDER BY category");
 $allCats = array_values(array_unique(array_merge($cats, array_column($allCats,'category'))));
 
@@ -235,6 +287,31 @@ if($orphanSalaryExp): $oldSalaryAmt=array_sum(array_column($orphanSalaryExp,'amo
 <div class="cat-row"><div class="cat-name"><?= e($p) ?></div><div class="cat-track"><div class="cat-fill" style="width:<?= max(3,round($v/$am*100)) ?>%;background:#ef4444"></div></div><div class="cat-amt num"><?= money($v) ?></div></div>
 <?php endforeach; else: ?><div class="muted">No product-wise ad spend yet. Add an Ads expense and pick a product.</div><?php endif; ?>
 </div></div>
+</div>
+
+<!-- ===== AI Subscriptions tracker ===== -->
+<?php $aiShown=array_filter($AI,fn($v)=>$v['count']>0); $aiPN=array_column($aiPayees,'name','id'); ?>
+<div class="panel ai-panel" style="margin-top:18px">
+  <div class="panel-head"><h2>✨ AI Subscriptions</h2>
+    <span class="muted" style="font-size:12px">This month <b style="color:var(--ink)">$<?= number_format($aiMonthUsd,2) ?></b> · <?= money($aiMonthRs) ?> &nbsp;|&nbsp; All time $<?= number_format($aiTotalUsd,2) ?> · <?= money($aiTotalRs) ?></span></div>
+  <div class="panel-body">
+  <?php if($aiShown): ?>
+  <div class="ai-cards">
+    <?php foreach($aiShown as $t=>$v): $col=ai_color($t,$aiColors); $paidThis=$v['month_usd']>0; ?>
+    <div class="ai-card" style="--c:<?= $col ?>">
+      <div class="ai-ch"><i><?= e(mb_strtoupper(mb_substr($t,0,1))) ?></i><div><b><?= e($t) ?></b><small><?= $paidThis ? 'Paid this month' : 'Not paid this month' ?></small></div>
+        <span class="ai-pill <?= $paidThis?'ok':'wait' ?>"><?= $paidThis?'✓ Paid':'Due' ?></span></div>
+      <div class="ai-big">$<?= rtrim(rtrim(number_format($v['last_usd'],2),'0'),'.') ?><small>/ last payment</small></div>
+      <div class="ai-meta">
+        <span>Last paid<b><?= $v['last_date']?date('d M Y',strtotime($v['last_date'])):'—' ?></b></span>
+        <span>Vendor<b><?= $v['vendor'] ? '<a href="payees.php?id='.(int)$v['vendor'].'">'.e($aiPN[$v['vendor']] ?? '#'.$v['vendor']).'</a>' : 'Direct' ?></b></span>
+        <span>All time<b>$<?= number_format($v['total_usd'],2) ?></b></span>
+      </div>
+    </div>
+    <?php endforeach; ?>
+  </div>
+  <?php else: ?><div class="muted">No AI subscriptions yet. In <b>Add Expense</b>, pick <b>AI Subscription</b>, choose the tool and the vendor who pays it.</div><?php endif; ?>
+  </div>
 </div>
 
 <!-- ===== Advertising dashboard: daily + monthly per product, Rs + $, vs sales ===== -->
@@ -326,6 +403,7 @@ $rangeLabel = ($amS===$amE) ? date('d M Y',strtotime($amS)) : date('d M Y',strto
 <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="add">
 <?php $catIcons=[
   'Ads'=>'<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15 9a3 3 0 0 1 0 6"/><path d="M18 6a7 7 0 0 1 0 12"/>',
+  AI_CAT=>'<path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M19 14l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9z"/>',
   'Office'=>'<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M10 21v-4h4v4"/>',
   'Rent'=>'<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
   'Utilities'=>'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
@@ -417,6 +495,29 @@ function ax_ico($p){ return '<svg viewBox="0 0 24 24" width="16" height="16" fil
   </div>
 </div>
 
+<!-- AI Subscription: pick the tool, the vendor who pays it, amount in $ -->
+<div class="ai-box" id="axAi" style="display:none">
+  <div class="ai-step"><span>1</span>Which AI tool?</div>
+  <div class="ai-tools" role="radiogroup" aria-label="AI tool">
+    <?php foreach($AI as $t=>$v): $col=ai_color($t,$aiColors); if($t==='Other') continue; ?>
+      <label class="ai-tool" style="--c:<?= $col ?>"><input type="radio" name="ai_tool" value="<?= e($t) ?>" data-last="<?= $v['last_usd'] ?>" data-vendor="<?= (int)$v['vendor'] ?>" onchange="aiPick(this)">
+        <span><i><?= e(mb_strtoupper(mb_substr($t,0,1))) ?></i><b><?= e($t) ?></b><small><?= $v['last_usd']>0 ? 'last $'.rtrim(rtrim(number_format($v['last_usd'],2),'0'),'.') : 'new' ?></small></span></label>
+    <?php endforeach; ?>
+    <label class="ai-tool" style="--c:#64748b"><input type="radio" name="ai_tool" value="" data-last="0" data-vendor="0" onchange="aiPick(this)"><span><i>+</i><b>Other tool</b><small>type a name</small></span></label>
+  </div>
+  <input class="ai-other" id="aiOther" name="ai_tool_other" placeholder="Tool name, e.g. Midjourney, Canva Pro" style="display:none">
+  <div class="ai-row">
+    <div class="ai-f"><div class="ai-step"><span>2</span>Amount</div>
+      <div class="ai-amt"><b>$</b><input type="number" id="aiAmt" step="any" min="0" placeholder="20.00" inputmode="decimal" oninput="aiSync()"><em id="aiRs">≈ Rs. 0</em></div></div>
+    <div class="ai-f"><div class="ai-step"><span>3</span>Paid by vendor</div>
+      <select name="ai_vendor" id="aiVendor" onchange="aiSync()">
+        <option value="0">— Paid by us directly (no vendor) —</option>
+        <?php foreach($aiPayees as $P): ?><option value="<?= (int)$P['id'] ?>" <?= (int)$P['id']===$aiPayeeId?'selected':'' ?>><?= e($P['name']) ?></option><?php endforeach; ?>
+      </select></div>
+  </div>
+  <div class="ai-note" id="aiNote"></div>
+</div>
+
 <!-- other categories: single amount -->
 <div class="ax-grid" id="axSingle" style="margin-top:14px">
   <div class="ax-f"><label id="amtLbl">Amount (Rs.)</label><input name="amount" id="axAmount" type="number" step="any" min="0" placeholder="0"></div>
@@ -434,6 +535,38 @@ function ax_ico($p){ return '<svg viewBox="0 0 24 24" width="16" height="16" fil
 </form></div>
 <style>
 .ax-card{overflow:hidden}
+.ai-box{margin-top:16px;border:1px solid var(--border);border-radius:14px;padding:16px;background:var(--surface)}
+.ai-step{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px}
+.ai-step span{width:20px;height:20px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:inline-flex;align-items:center;justify-content:center;font-size:11px}
+.ai-tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.ai-tool{position:relative;margin:0!important}
+.ai-tool input{position:absolute;opacity:0;pointer-events:none}
+.ai-tool span{display:grid;grid-template-columns:34px 1fr;grid-template-rows:auto auto;column-gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--border);border-radius:12px;cursor:pointer;transition:border-color .15s,background .15s}
+.ai-tool i{grid-row:span 2;width:34px;height:34px;border-radius:10px;background:var(--c);color:#fff;font-style:normal;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:15px}
+.ai-tool b{font-size:13.5px;color:var(--ink)} .ai-tool small{font-size:11.5px;color:var(--muted)}
+.ai-tool span:hover{border-color:var(--c)}
+.ai-tool input:checked+span{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c);background:color-mix(in srgb,var(--c) 8%,transparent)}
+.ai-tool input:focus-visible+span{outline:2px solid var(--c);outline-offset:2px}
+.ai-other{margin-top:10px;width:100%;height:40px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);box-sizing:border-box}
+.ai-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.ai-amt{display:flex;align-items:center;gap:8px;height:44px;border:1px solid var(--border);border-radius:10px;padding:0 12px}
+.ai-amt b{font-size:17px;color:var(--muted)}
+.ai-amt input{flex:1;min-width:0;border:0!important;background:transparent!important;font-size:17px;font-weight:800;color:var(--ink);outline:none;box-shadow:none!important;padding:0!important;height:auto!important}
+.ai-amt em{font-style:normal;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.ai-f select{width:100%;height:44px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);font-size:13.5px}
+.ai-note{margin-top:12px;font-size:12.5px;color:var(--muted)} .ai-note:empty{display:none}
+@media(max-width:640px){.ai-row{grid-template-columns:1fr}}
+.ai-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.ai-card{border:1px solid var(--border);border-top:3px solid var(--c);border-radius:12px;padding:14px}
+.ai-ch{display:flex;align-items:center;gap:10px}
+.ai-ch i{width:34px;height:34px;border-radius:10px;background:var(--c);color:#fff;font-style:normal;font-weight:800;display:flex;align-items:center;justify-content:center}
+.ai-ch b{display:block;font-size:14px} .ai-ch small{font-size:11.5px;color:var(--muted)}
+.ai-pill{margin-left:auto;font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px}
+.ai-pill.ok{background:var(--green-bg);color:var(--green)} .ai-pill.wait{background:var(--amber-bg);color:var(--amber)}
+.ai-big{font-size:24px;font-weight:900;margin:12px 0 10px} .ai-big small{font-size:12px;font-weight:500;color:var(--muted);margin-left:6px}
+.ai-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:11px;color:var(--muted)}
+.ai-meta b{display:block;font-size:12.5px;color:var(--ink);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-meta a{color:var(--brand);text-decoration:none}
 .ax-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 20px 4px}
 .ax-title{display:flex;align-items:center;gap:12px}
 .ax-badge{width:38px;height:38px;border-radius:11px;background:rgba(99,102,241,.1);color:var(--brand);border:1px solid rgba(99,102,241,.2);display:flex;align-items:center;justify-content:center;flex:none}
@@ -618,6 +751,8 @@ function ax_ico($p){ return '<svg viewBox="0 0 24 24" width="16" height="16" fil
         </select></div>
       <div><label>Category</label><select name="category" id="ee_category"><?php foreach($cats as $c) echo '<option>'.e($c).'</option>'; ?></select></div>
       <div><label>Product (for ads)</label><select name="product" id="ee_product"><option value="">— None —</option><?php foreach($products as $p) echo '<option>'.e($p['name']).'</option>'; ?></select></div>
+      <div class="ee-ai"><label>AI tool</label><input name="ai_tool" id="ee_aitool" list="ee_aitools" placeholder="ChatGPT, Claude…"><datalist id="ee_aitools"><?php foreach(array_keys($AI) as $t) if($t!=='Other') echo '<option value="'.e($t).'">'; ?></datalist></div>
+      <div class="ee-ai"><label>Paid by vendor</label><select name="ai_vendor" id="ee_vendor"><option value="0">— Direct (no vendor) —</option><?php foreach($aiPayees as $P) echo '<option value="'.(int)$P['id'].'">'.e($P['name']).'</option>'; ?></select></div>
       <div class="full" style="grid-column:span 2"><label>Description</label><input name="description" id="ee_desc"></div>
       <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
         <button type="button" class="btn" onclick="closeEditExp()">Cancel</button>
@@ -639,8 +774,13 @@ function openEditExp(e){
   document.getElementById('ee_category').value=e.category||'Other';
   document.getElementById('ee_product').value=e.product||'';
   document.getElementById('ee_desc').value=e.description||'';
+  document.getElementById('ee_aitool').value=e.ai_tool||'';
+  document.getElementById('ee_vendor').value=e.vendor_id||0;
+  eeAi();
   document.getElementById('editExpModal').classList.add('open');
 }
+function eeAi(){ var ai=document.getElementById('ee_category').value==='AI Subscription'; document.querySelectorAll('.ee-ai').forEach(function(d){ d.style.display=ai?'':'none'; }); }
+document.getElementById('ee_category').addEventListener('change',eeAi);
 function closeEditExp(){ document.getElementById('editExpModal').classList.remove('open'); }
 document.getElementById('editExpModal').addEventListener('click',function(ev){ if(ev.target===this) closeEditExp(); });
 </script>
@@ -702,6 +842,7 @@ function toggleHistAdv(){
 <script>
 var AX_RATE=<?= json_encode($RATE) ?>;
 function axCatInput(){ return document.querySelector('#addExpForm input[name="category"]:checked'); }
+function axIsAi(){ var c=axCatInput(); return !!c && c.value==='AI Subscription'; }
 function axIsAds(){ var c=axCatInput(); return !!c && c.value==='Ads'; }
 function axIsUsd(){ var c=document.querySelector('#addExpForm input[name="currency"]:checked'); return !!c && c.value==='USD'; }
 function axRs(n){ return 'Rs. '+Math.round(n).toLocaleString('en-IN'); }
@@ -711,7 +852,11 @@ function expCatChange(){
   var warn=document.getElementById('stockWarn');
   if(warn) warn.style.display = (c && c.getAttribute('data-warn')==='1') ? 'block' : 'none';
   document.getElementById('axAds').style.display = ads ? '' : 'none';
-  document.getElementById('axSingle').style.display = ads ? 'none' : '';
+  var ai=axIsAi();
+  document.getElementById('axAi').style.display = ai ? '' : 'none';
+  document.querySelectorAll('#axAi input[name=ai_tool],#axAi select').forEach(function(i){ i.disabled=!ai; });
+  if(ai){ var u=document.querySelector('#addExpForm input[name=currency][value=USD]'); if(u) u.checked=true; }
+  document.getElementById('axSingle').style.display = (ads||ai) ? 'none' : '';
   document.getElementById('axAmount').disabled = ads;
   document.querySelectorAll('#axAds .ax-list input').forEach(function(i){ i.disabled=!ads; });
   axCur();
@@ -721,6 +866,7 @@ function axCur(){
   document.querySelectorAll('.axCurLbl').forEach(function(s){ s.textContent=usd?'$':'Rs.'; });
   document.querySelectorAll('.axOtherLbl').forEach(function(s){ s.textContent=usd?'Rs.':'$'; });
   document.getElementById('amtLbl').textContent=usd?'Amount ($)':'Amount (Rs.)';
+  if(axIsAi()){ document.getElementById('axDescLbl').textContent='Note (optional — e.g. Plus plan, Team plan)'; aiSync(); return; }
   document.getElementById('axDescLbl').textContent = ads ? 'Note (optional — added to each entry, e.g. "Meta ads")' : (usd ? 'Description (required for USD $)' : 'Description');
   axCalc();
 }
@@ -792,8 +938,30 @@ function axClear(){
   document.querySelectorAll('#axAds .ax-list input[type=number]').forEach(function(i){ i.value=''; });
   axCalc();
 }
+function aiPick(r){
+  var o=document.getElementById('aiOther'); o.style.display = r.value==='' ? '' : 'none'; if(r.value===''){ o.focus(); } else o.value='';
+  var last=parseFloat(r.getAttribute('data-last'))||0, a=document.getElementById('aiAmt');
+  if(last>0 && !parseFloat(a.value)) a.value=last;
+  var v=parseInt(r.getAttribute('data-vendor'))||0; if(v) document.getElementById('aiVendor').value=v;
+  aiSync();
+}
+function aiSync(){
+  var a=parseFloat(document.getElementById('aiAmt').value)||0;
+  document.getElementById('axAmount').value = a>0 ? a : '';
+  document.getElementById('aiRs').textContent='≈ '+axRs(a*AX_RATE);
+  var vs=document.getElementById('aiVendor'), vn=vs.value!=='0' ? vs.options[vs.selectedIndex].text : '';
+  document.getElementById('aiNote').innerHTML = a>0 ? (vn ? '⚡ <b>'+axRs(a*AX_RATE)+'</b> will be added as a due to <b>'+vn.replace(/</g,'&lt;')+'</b> on Payees — pay them back from there.' : 'Saved as an expense only — no vendor due.') : '';
+  var b=document.getElementById('axBtn'); b.disabled=false; b.textContent = a>0 ? 'Add AI subscription · '+axUsd(a) : 'Add AI subscription';
+}
 function axSubmit(){
   if(axIsAds()) return true;
+  if(axIsAi()){
+    var t=document.querySelector('#axAi input[name=ai_tool]:checked');
+    if(!t){ alert('Pick which AI tool this is for.'); return false; }
+    if(t.value==='' && !document.getElementById('aiOther').value.trim()){ alert('Type the tool name.'); return false; }
+    if(!(parseFloat(document.getElementById('aiAmt').value)>0)){ alert('Enter the amount in $.'); return false; }
+    return true;
+  }
   var amt=parseFloat(document.getElementById('axAmount').value)||0;
   if(amt<=0){ alert('Enter an amount greater than 0.'); return false; }
   if(axIsUsd() && !document.getElementById('axDesc').value.trim()){ alert('Description is required for USD expenses.'); return false; }

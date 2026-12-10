@@ -377,6 +377,9 @@ function ncm_sync_order_live(array $o): array {
 
     if ($curFlag===2 || $curFlag===6) $mapped = null;   /* human decisions are final */
     if ($curFlag!==2 && $curFlag!==6 && ncm_vendor_bound($liveRaw)) { $mapped='returned'; $curFlag=2; $stg='final'; }
+    if ((int)($o['ncm_vr'] ?? 0)===1 && $curFlag!==2 && $curFlag!==6) {   /* coming back to us (full-history check) */
+      if ($mapped==='delivered') { $mapped='returned'; $curFlag=2; $stg='final'; } elseif ($stg==='none') { $mapped=null; $stg='progress'; }
+    }
     $wasReturnward = ($curFlag===1) || (ncm_return_stage($prevRaw)!=='none');
     if ($mapped==='delivered' && $stg==='none' && $wasReturnward && $curFlag!==2 && $curFlag!==6) { $mapped=null; $stg='progress'; }
     $newFlag = ($curFlag===2||$curFlag===6) ? $curFlag : ((($stg==='progress'||$stg==='ambiguous')?1:0));
@@ -409,6 +412,9 @@ function ncm_ensure_cols(){ static $ok=false; if($ok)return;
     'ncm_order_id'    => "ALTER TABLE orders ADD COLUMN ncm_order_id VARCHAR(40) NULL",
     'ncm_status'      => "ALTER TABLE orders ADD COLUMN ncm_status VARCHAR(64) NULL",
     'ncm_return_flag' => "ALTER TABLE orders ADD COLUMN ncm_return_flag TINYINT(1) NOT NULL DEFAULT 0",
+    /* set by the cron's full-history check: NCM's own vendor_return flag (1 = parcel is coming back to us) */
+    'ncm_vr'          => "ALTER TABLE orders ADD COLUMN ncm_vr TINYINT(1) NOT NULL DEFAULT 0",
+    'ncm_deep_at'     => "ALTER TABLE orders ADD COLUMN ncm_deep_at DATETIME NULL",
   ];
   foreach($need as $col=>$ddl){
     try {

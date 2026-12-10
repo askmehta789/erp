@@ -561,6 +561,11 @@ if ($liveStatus) {
        the VENDOR, not the customer (timeline: Dispatched to RETURN → Sent to Vendor → Delivered).
        So: once this order has been on a return journey (flag 1, or its previous NCM status
        was return-ish), a plain "Delivered" must NEVER count as a customer delivery. */
+    /* the cron's full-history check found NCM is sending this parcel BACK (vendor_return) — the bulk feed hides it */
+    if ((int)($o['ncm_vr'] ?? 0)===1 && $curFlag!==2 && $curFlag!==6 && !in_array(($o['status']??''),['returned','cancelled'],true)) {
+      if ($mapped==='delivered') { $mapped='returned'; $curFlag=2; $stageNow='final'; }
+      elseif ($stageNow==='none') { $mapped=null; $stageNow='progress'; }
+    }
     $wasReturnward = ($curFlag===1) || (ncm_return_stage($prevRaw)!=='none');
     $plainDelivered = ($stageNow==='none' && $mapped==='delivered');
     if ($plainDelivered && $wasReturnward && $curFlag!==2 && $curFlag!==6) {
@@ -573,6 +578,7 @@ if ($liveStatus) {
     }
 
     $newFlag  = ($curFlag===2||$curFlag===6) ? $curFlag : ((($stageNow==='progress'||$stageNow==='ambiguous') ? 1 : 0));
+    if ($prevRaw!=='' && $liveRaw!=='' && stripos($prevRaw,$liveRaw)===0) $liveRaw=$prevRaw;   /* keep "Arrived at RETURN (TINKUNE)" over a bare "Arrived" */
     try { q("UPDATE orders SET ncm_status=?, ncm_return_flag=? WHERE id=?", [$liveRaw, $newFlag, $o['id']]); } catch (Exception $e) {}
     $ncmOrders[$idx]['ncm_status']=$liveRaw; $ncmOrders[$idx]['ncm_return_flag']=$newFlag;
     if ($mapped && $mapped !== $o['status']) {

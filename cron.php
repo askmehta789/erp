@@ -70,6 +70,13 @@ try {
         /* human decisions are final */
         if ($curFlag===2 || $curFlag===6) $mapped=null;
 
+        /* the full history already showed NCM is sending this parcel BACK (vendor_return) — the bulk feed
+           drops that ("Arrived" instead of "Arrived at RETURN …"), so never read it as a live delivery */
+        if ((int)($o['ncm_vr'] ?? 0)===1 && $curFlag!==2 && $curFlag!==6) {
+          if ($mapped==='delivered') { $mapped='returned'; $curFlag=2; $stg='final'; }
+          elseif ($stg==='none') { $mapped=null; $stg='progress'; }
+        }
+
         /* "Sent to Vendor" / RTV is definitive — mark RETURNED now and lock it */
         if ($curFlag!==2 && $curFlag!==6 && ncm_vendor_bound($liveRaw)) {
           $mapped='returned'; $curFlag=2; $stg='final';
@@ -83,7 +90,9 @@ try {
         }
 
         $newFlag=($curFlag===2||$curFlag===6)?$curFlag:((($stg==='progress'||$stg==='ambiguous')?1:0));
-        try { q("UPDATE orders SET ncm_status=?, ncm_return_flag=? WHERE id=?", [$liveRaw,$newFlag,$o['id']]); } catch (Exception $e) {}
+        /* keep the fuller label from the history check ("Arrived at RETURN (TINKUNE)") while the bulk feed still says just "Arrived" */
+        $keepRaw = ($prevRaw!=='' && $liveRaw!=='' && stripos($prevRaw,$liveRaw)===0) ? $prevRaw : $liveRaw;
+        try { q("UPDATE orders SET ncm_status=?, ncm_return_flag=? WHERE id=?", [$keepRaw,$newFlag,$o['id']]); } catch (Exception $e) {}
         if ($mapped && $mapped !== $o['status']) {
           if ($mapped==='delivered') q("UPDATE orders SET status='delivered',payment_status='paid' WHERE id=?",[$o['id']]);
           else q("UPDATE orders SET status=? WHERE id=?",[$mapped,$o['id']]);
@@ -107,6 +116,74 @@ try {
     } else csay("NCM sync: no open NCM orders");
   } else csay("NCM sync skipped: no API key");
 } catch (Exception $e) { csay("NCM sync error: ".$e->getMessage()); }
+
+/* ============ 1d) NCM FULL-HISTORY CHECK for stuck orders ============
+   The bulk feed gives only a short label ("Arrived", "Delivered"), which hides two things:
+     • a parcel on its way BACK to us ("Arrived at RETURN (TINKUNE)", vendor_return=True)
+     • whether a "Delivered" after a failed attempt went to the customer or back to us
+   So for orders that are older than 4 days or waiting for a return decision, read the
+   full status history (a few per run, spaced out — NCM throttles fast calls) and settle them. */
+try {
+  if (ncm()->configured()) {
+    ncm_ensure_cols();
+    $stuck = rows("SELECT o.* FROM orders o LEFT JOIN couriers c ON c.id=o.courier_id
+                   WHERE c.name LIKE '%NCM%' AND COALESCE(o.ncm_order_id,'')<>''
+                     AND o.status NOT IN ('delivered','cancelled','returned','exchanged')
+                     AND o.ncm_return_flag NOT IN (2,6)
+                     AND (o.ncm_return_flag=1 OR o.order_date <= CURDATE() - INTERVAL 4 DAY)
+                     AND (o.ncm_deep_at IS NULL OR o.ncm_deep_at < NOW() - INTERVAL 3 HOUR)
+                   ORDER BY o.ncm_deep_at IS NOT NULL, o.ncm_deep_at, o.order_date LIMIT 12");
+    $dn=0; $dChecked=0;
+    foreach ($stuck as $i=>$o) {
+      if ($i>0) usleep(1100000);
+      try { $raw = ncm()->statusHistory((int)$o['ncm_order_id']); }
+      catch (Exception $e) {
+        if (strpos($e->getMessage(),'429')===false) { q("UPDATE orders SET ncm_deep_at=NOW() WHERE id=?",[$o['id']]); continue; }
+        sleep(2);
+        try { $raw = ncm()->statusHistory((int)$o['ncm_order_id']); } catch (Exception $e2) { break; }   /* still throttled → try the rest next run */
+      }
+      $dChecked++;
+      $list = is_array($raw) ? $raw : [];
+      foreach (['data','result','history','statuses'] as $k) if (isset($list[$k]) && is_array($list[$k])) { $list=$list[$k]; break; }
+      $items = ncm_hist_items($raw);
+      if (!$items) { q("UPDATE orders SET ncm_deep_at=NOW() WHERE id=?",[$o['id']]); continue; }
+      /* newest step */
+      $newest=null; $newestT=-1; $vr=false;
+      foreach ($list as $h) { if(!is_array($h)) continue; $t=strtotime((string)($h['added_time']??''))?:0;
+        if ($t>=$newestT) { $newestT=$t; $newest=$h; } }
+      if ($newest) $vr = strtolower(trim((string)($newest['vendor_return'] ?? '')))==='true';
+      $label = $newest ? trim((string)($newest['status'] ?? '')) : (string)$items[0]['status'];
+      $verdict = ncm_timeline_verdict($items);
+      $plainDelivered = strtolower($label)==='delivered';
+
+      $mapped=null; $flag=(int)$o['ncm_return_flag'];
+      if ($plainDelivered) {
+        if ($vr || $verdict==='vendor')   { $mapped='returned';  $flag=2; }
+        elseif ($verdict==='customer')    { $mapped='delivered'; $flag=0; }
+      } elseif ($vr || stripos($label,'return')!==false) {
+        $flag=1;                                   /* coming back — shows as "Return?" on the NCM page */
+      }
+      q("UPDATE orders SET ncm_status=?, ncm_return_flag=?, ncm_vr=?, ncm_deep_at=NOW() WHERE id=?",
+        [mb_substr($label,0,64), $flag, $vr?1:0, $o['id']]);
+      if ($mapped && $mapped!==$o['status']) {
+        if ($mapped==='delivered') q("UPDATE orders SET status='delivered',payment_status='paid' WHERE id=?",[$o['id']]);
+        else q("UPDATE orders SET status=? WHERE id=?",[$mapped,$o['id']]);
+        cstock($o['product_id'],$o['qty'],$o['status'],$mapped,$o['id']);
+        $oc=$o['code']?:('#'.$o['id']);
+        if ($mapped==='delivered') cnotify("NCM delivered order $oc ✅",'delivered','ncm.php',24);
+        else {
+          if(!(isset($o['cancel_charge']) && (float)$o['cancel_charge']>0)){
+            $rc=ncm_return_charge($o['ncm_order_id']??'', isset($o['delivery_charge'])?(float)$o['delivery_charge']:null);
+            if($rc!==null && $rc>0){ try{ q("UPDATE orders SET cancel_charge=?, delivery_charge=? WHERE id=?",[$rc,$rc,$o['id']]); }catch(Exception $e){} }
+          }
+          cnotify("NCM returned order $oc ↩️",'ncm','ncm.php',24);
+        }
+        $dn++;
+      }
+    }
+    if ($stuck) csay("NCM history check: $dChecked of ".count($stuck)." stuck orders read, $dn settled");
+  }
+} catch (Exception $e) { csay("NCM history check error: ".$e->getMessage()); }
 
 /* ============ 1c) PICK & DROP AUTO-SYNC (every run) ============
    No bulk status endpoint is documented, so this polls each open order's

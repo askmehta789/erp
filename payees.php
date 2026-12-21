@@ -374,7 +374,6 @@ require __DIR__.'/includes/header.php';
     <button class="btn" onclick="document.getElementById('npBg').classList.add('open');document.body.classList.add('modal-open')">👤 New Payee</button>
     <button class="btn btn-primary" onclick="openEntry('paid')">💸 Record Payment</button>
     <button class="btn" onclick="openEntry('due')">🧾 Record Due / Bill</button>
-    <a class="btn" href="imports.php">🚢 Import Shipments</a>
   </div>
 </div>
 <?php if($fl=flash()) echo '<div class="flash">'.e($fl).'</div>'; ?>

@@ -205,7 +205,7 @@ require __DIR__.'/includes/header.php';
 <div class="page-head">
   <div><h1>🚢 Import Shipments</h1><p>buy from India — goods, transport and import costs paid to different people, spread into each product's true cost</p></div>
   <div style="display:flex;gap:9px;flex-wrap:wrap">
-    <a class="btn" href="payees.php">← Ads &amp; Vendors</a>
+    <a class="btn" href="payees.php">💸 Pay bills (Ads &amp; Vendors)</a>
     <?php if($isEdit && !$showForm): ?><a class="btn btn-primary" href="imports.php?new=1">＋ New Shipment</a><?php endif; ?>
   </div>
 </div>

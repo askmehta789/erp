@@ -106,9 +106,10 @@ function nav_items_raw() {
       ['analytics_salesperson.php','🧑‍💼','Sales Person Analytics'],
       ['analytics_branches.php','🚚','Branch Performance'],
     ]],
-    ['grp','inventory','📦','Inventory', [
+    ['grp','inventory','📦','Inventory & Import', [
       ['products.php','🏷️','Products'],
       ['vendor_purchases.php','🏭','Vendor Purchases'],
+      ['imports.php','🚢','Import Shipments'],
     ]],
     ['grp','people','👥','People', [
       ['customers.php','👥','Customer Insights'],

@@ -570,12 +570,13 @@ require __DIR__.'/includes/header.php';
   <div class="modal-head"><span id="enTitle">💸 Record Payment</span><span class="mx" onclick="closeM('enBg')">✕</span></div>
   <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" id="enAction" value="add_entry"><input type="hidden" name="id" id="enId" value=""><input type="hidden" name="type" id="enType" value="paid">
   <div class="modal-body">
-    <div><label>Payee *</label><select name="payee_id" id="enPayee" required><option value="">—</option>
+    <div><label>Payee *</label><select name="payee_id" id="enPayee" required onchange="enBalance()"><option value="">—</option>
       <?php foreach($payees as $p): ?><option value="<?= (int)$p['id'] ?>"<?= $view===(int)$p['id']?' selected':'' ?>><?= e($p['name']) ?></option><?php endforeach; ?></select></div>
     <div id="enTypeWrap" style="display:none"><label>Type</label><select id="enTypeSelect" onchange="enSetType(this.value)">
       <option value="paid">💸 Paid</option><option value="due">🧾 Due</option>
     </select></div>
     <div><label>Date</label><input type="date" name="entry_date" id="enDate" value="<?= date('Y-m-d') ?>"></div>
+    <div class="full en-bal" id="enBal" hidden></div>
     <div class="full"><label>Product <span class="muted" style="font-weight:400">(optional — tags this entry so it's never mismatched)</span></label>
       <select name="product" id="enProduct" onchange="enRecalc()">
         <option value="">— none / general —</option>
@@ -583,7 +584,7 @@ require __DIR__.'/includes/header.php';
       </select></div>
     <div id="enQtyWrap"><label>Quantity (pcs)</label><input type="number" step="any" min="0" name="qty" id="enQty" oninput="enRecalc()" placeholder="e.g. 500"></div>
     <div id="enRateWrap"><label>Rate / pc (Rs.)</label><input type="number" step="any" min="0" name="rate" id="enRate" oninput="enRecalc()" placeholder="e.g. 232"></div>
-    <div><label>Amount (Rs.) *</label><input type="number" step="any" min="1" name="amount" id="enAmount" required></div>
+    <div><label>Amount (Rs.) *</label><input type="number" step="any" min="1" name="amount" id="enAmount" required oninput="enBalance()"></div>
     <div id="enAcctWrap"><label>Account (Bank page) — leave "not linked" for a Due entry</label>
       <select name="account_id" id="enAccount">
         <option value="0">⏳ — not linked —</option>
@@ -597,6 +598,16 @@ require __DIR__.'/includes/header.php';
   </div>
   <div class="modal-foot"><button type="button" class="btn" onclick="closeM('enBg')">Cancel</button><button class="btn btn-primary">💾 Save</button></div>
 </form></div>
+<style>
+.en-bal{border:1px solid var(--border);border-radius:12px;padding:10px 14px;background:var(--surface-2)}
+.en-bal-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.en-bal-top b{font-size:18px;font-weight:900} .en-bal-top b.due{color:var(--amber)} .en-bal-top b.ok{color:var(--green)}
+.en-bal-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+.en-bal-after{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);font-size:12.5px;color:var(--muted)}
+.en-bal-after b{color:var(--amber)} .en-bal-after.ok b{color:var(--green)} .en-bal-after.adv b{color:var(--blue)}
+.en-bal-warn{margin-top:6px;font-size:12px;color:var(--red);font-weight:600}
+.en-bal-fill{margin-top:8px;border:1px solid var(--border);background:var(--surface);color:var(--brand);font:inherit;font-size:12px;font-weight:700;border-radius:8px;padding:5px 10px;cursor:pointer}
+</style>
 
 <script>
 </script>
@@ -613,10 +624,33 @@ require __DIR__.'/includes/header.php';
 .iact.del:hover{background:linear-gradient(180deg,#ffe8e6,#ffd2cd);border-color:#f3a29a}
 </style>
 <script>
+var EN_BAL=<?= json_encode(array_map(fn($p)=>['d'=>round((float)$p['tdue'],2),'p'=>round((float)$p['tpaid'],2)], array_column($payees,null,'id'))) ?>, enOrig=null;
+function enMoney(n){ return 'Rs. '+Math.round(n).toLocaleString('en-IN'); }
+/* remaining for the picked payee, and what's left after the amount typed (an edit leaves its own old amount out) */
+function enBalance(){
+  var box=document.getElementById('enBal'), id=document.getElementById('enPayee').value, b=EN_BAL[id];
+  if(!b){ box.hidden=true; return; }
+  var type=document.getElementById('enType').value, due=b.d, paid=b.p;
+  if(enOrig && String(enOrig.payee_id)===String(id)){ if(enOrig.type==='paid') paid-=enOrig.amount; else due-=enOrig.amount; }
+  var rem=due-paid, amt=parseFloat(document.getElementById('enAmount').value)||0;
+  var after = type==='paid' ? rem-amt : rem+amt;
+  var remTxt = rem>0.5 ? enMoney(rem) : (rem<-0.5 ? enMoney(-rem)+' advance' : '✓ Settled');
+  var h='<div class="en-bal-top"><span>⏳ Remaining to pay</span><b class="'+(rem>0.5?'due':'ok')+'">'+remTxt+'</b></div>'+
+        '<div class="en-bal-sub">Billed '+enMoney(due)+' · Paid '+enMoney(paid)+'</div>';
+  if(amt>0){
+    var aTxt = after>0.5 ? enMoney(after)+' left to pay' : (after<-0.5 ? enMoney(-after)+' paid in advance' : '✓ fully settled');
+    h+='<div class="en-bal-after '+(after<-0.5?'adv':(after>0.5?'':'ok'))+'">After this '+(type==='paid'?'payment':'bill')+': <b>'+aTxt+'</b></div>';
+    if(type==='paid' && rem>0.5 && amt>rem+0.5) h+='<div class="en-bal-warn">⚠ This is '+enMoney(amt-rem)+' more than what you owe.</div>';
+  } else if(type==='paid' && rem>0.5) {
+    h+='<button type="button" class="en-bal-fill" onclick="document.getElementById(\'enAmount\').value='+Math.round(rem*100)/100+';enBalance()">Pay full '+enMoney(rem)+'</button>';
+  }
+  box.innerHTML=h; box.hidden=false;
+}
 function enSetType(t){
   document.getElementById('enType').value=t;
   document.getElementById('enTypeSelect').value=t;
   var aw=document.getElementById('enAcctWrap'); if(aw) aw.style.display = t==='paid' ? '' : 'none';
+  enBalance();
 }
 function enRecalc(){
   var product=document.getElementById('enProduct').value;
@@ -634,6 +668,7 @@ function enRecalc(){
   }
 }
 function openEntry(t){
+  enOrig=null;
   document.getElementById('enAction').value='add_entry';
   document.getElementById('enId').value='';
   document.getElementById('enTitle').textContent = t==='paid' ? '💸 Record Payment (bank out)' : '🧾 Record Due / Bill';
@@ -653,6 +688,7 @@ function openEntry(t){
   document.getElementById('enBg').classList.add('open');document.body.classList.add('modal-open');
 }
 function openEditEntry(rec){
+  enOrig={payee_id:rec.payee_id,type:rec.type,amount:parseFloat(rec.amount)||0};
   document.getElementById('enAction').value='edit_entry';
   document.getElementById('enId').value=rec.id;
   document.getElementById('enTitle').textContent = '✏️ Edit Entry';

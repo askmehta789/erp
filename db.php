@@ -761,6 +761,8 @@ function vendor_batch_autobill_sync($batchId, $payeeId, $date, $product, $qty, $
     if ($existingDue) q("DELETE FROM payee_ledger WHERE id=?", [(int)$existingDue['id']]);
     return;
   }
+  /* import batches: unit_cost is the LANDED cost (goods + transport + import) — the vendor is owed the goods price only */
+  try { $gc=val("SELECT goods_cost FROM stock_batches WHERE id=?",[(int)$batchId]); if($gc!==null && $gc!==false) $unitCost=(float)$gc; } catch (Exception $e) {}
   $amount = (int)$qty * (float)$unitCost;
   /* label leads with the product name itself — "Gaumata Murti (500 pcs @ Rs.232.00)" —
      so it's unambiguous at a glance AND matches the ledger's existing name-prefix
@@ -775,6 +777,70 @@ function vendor_batch_autobill_sync($batchId, $payeeId, $date, $product, $qty, $
   }
 }
 
+/* ============================================================
+   Import shipments (imports.php) — goods from a foreign vendor + transport /
+   import costs paid to other people, spread BY VALUE into each batch's
+   unit_cost (the landed cost). stock_batches.goods_cost keeps the vendor's own
+   price in NPR, which is what the vendor is billed.
+   ============================================================ */
+function ensure_import_tables() { static $ok=false; if($ok) return; $ok=true;
+  ensure_stock_batches(); ensure_payees();
+  try { q("CREATE TABLE IF NOT EXISTS import_shipments(
+    id INT AUTO_INCREMENT PRIMARY KEY, ship_date DATE NOT NULL, ref VARCHAR(80) NOT NULL DEFAULT '',
+    supplier_id INT NULL, currency VARCHAR(3) NOT NULL DEFAULT 'INR', fx_rate DECIMAL(10,4) NOT NULL DEFAULT 1,
+    note VARCHAR(255) NOT NULL DEFAULT '', created_at DATETIME DEFAULT CURRENT_TIMESTAMP)"); } catch (Exception $e) {}
+  try { q("CREATE TABLE IF NOT EXISTS import_charges(
+    id INT AUTO_INCREMENT PRIMARY KEY, import_id INT NOT NULL, kind VARCHAR(40) NOT NULL DEFAULT 'Other',
+    label VARCHAR(120) NOT NULL DEFAULT '', amount DECIMAL(12,2) NOT NULL DEFAULT 0, payee_id INT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(import_id))"); } catch (Exception $e) {}
+  try { q("ALTER TABLE stock_batches ADD COLUMN IF NOT EXISTS import_id INT NULL"); } catch (Exception $e) {}
+  try { q("ALTER TABLE stock_batches ADD COLUMN IF NOT EXISTS import_price DECIMAL(12,2) NULL"); } catch (Exception $e) {}
+  try { q("ALTER TABLE stock_batches ADD COLUMN IF NOT EXISTS goods_cost DECIMAL(12,2) NULL"); } catch (Exception $e) {}
+  try { q("ALTER TABLE payee_ledger ADD COLUMN IF NOT EXISTS ref_import_charge_id INT NULL"); } catch (Exception $e) {}
+}
+
+/* re-spread one shipment: landed cost per batch, fix cost of pieces already sold,
+   and keep every due (vendor goods + each charge) in step */
+function import_recalc($id) {
+  ensure_import_tables(); ensure_vendor_autobill();
+  $s = row("SELECT * FROM import_shipments WHERE id=?",[(int)$id]); if(!$s) return;
+  $fx = $s['currency']==='INR' ? max(0.0001,(float)$s['fx_rate']) : 1.0;
+  $lines = rows("SELECT b.*, p.name AS pname FROM stock_batches b LEFT JOIN products p ON p.id=b.product_id WHERE b.import_id=?",[(int)$id]);
+  $charges = rows("SELECT * FROM import_charges WHERE import_id=?",[(int)$id]);
+  $G=0; foreach($lines as $b) $G += (int)$b['qty_in'] * (float)$b['import_price'] * $fx;
+  $C=0; foreach($charges as $c) $C += (float)$c['amount'];
+  $payee = (int)val("SELECT COALESCE(payee_id,0) FROM suppliers WHERE id=?",[(int)$s['supplier_id']]);
+  $tag = 'Import '.($s['ref']!=='' ? $s['ref'] : '#'.$s['id']);
+  foreach ($lines as $b) {
+    $qty=(int)$b['qty_in']; if($qty<=0) continue;
+    $goods = (float)$b['import_price'] * $fx;
+    $share = $G>0 ? $C * ($goods*$qty) / $G : 0;
+    $landed = round(($goods*$qty + $share)/$qty, 2);
+    q("UPDATE stock_batches SET goods_cost=?, unit_cost=? WHERE id=?",[round($goods,2),$landed,(int)$b['id']]);
+    /* pieces already sold from this batch: move their cost to the new landed figure */
+    foreach (rows("SELECT * FROM batch_use WHERE batch_id=?",[(int)$b['id']]) as $u) {
+      $d = (int)$u['qty'] * ($landed - (float)$u['unit_cost']);
+      if (abs($d) < 0.005) continue;
+      q("UPDATE batch_use SET unit_cost=? WHERE id=?",[$landed,(int)$u['id']]);
+      $tbl = $u['channel']==='daraz' ? 'daraz_orders' : ($u['channel']==='sales' ? 'orders' : '');
+      if ($tbl && (int)$u['order_id']) {
+        try { q("UPDATE $tbl SET cost_price=ROUND(cost_price + ?/GREATEST(qty,1),2) WHERE id=?",[$d,(int)$u['order_id']]); } catch (Exception $e) {}
+      }
+    }
+    /* the newest purchase sets the product's base cost, same as a normal restock */
+    $latest=(int)val("SELECT id FROM stock_batches WHERE product_id=? ORDER BY purchase_date DESC, id DESC LIMIT 1",[(int)$b['product_id']]);
+    if ($latest===(int)$b['id']) q("UPDATE products SET cost=? WHERE id=?",[$landed,(int)$b['product_id']]);
+    stock_cache((int)$b['product_id']);
+    vendor_batch_autobill_sync((int)$b['id'], $payee, $s['ship_date'], ($b['pname']?:'(product)'), $qty, round($goods,2));
+  }
+  foreach ($charges as $c) {
+    $due = row("SELECT id FROM payee_ledger WHERE ref_import_charge_id=?",[(int)$c['id']]);
+    if (!(int)$c['payee_id']) { if($due) q("DELETE FROM payee_ledger WHERE id=?",[(int)$due['id']]); continue; }
+    $label = $c['kind'].' — '.$tag.($c['label']!=='' ? ' ('.$c['label'].')' : '');
+    if ($due) q("UPDATE payee_ledger SET payee_id=?, entry_date=?, amount=?, label=? WHERE id=?",[(int)$c['payee_id'],$s['ship_date'],(float)$c['amount'],mb_substr($label,0,140),(int)$due['id']]);
+    else q("INSERT INTO payee_ledger(payee_id,entry_date,type,amount,label,ref_import_charge_id) VALUES(?,?,'due',?,?,?)",[(int)$c['payee_id'],$s['ship_date'],(float)$c['amount'],mb_substr($label,0,140),(int)$c['id']]);
+  }
+}
 /* re-syncs EVERY real purchase batch for one supplier to whichever payee they're
    currently linked to (or removes the auto-billed dues if unlinked) — called right
    after the link changes, and safe to re-run any time since it never duplicates. */

@@ -1502,3 +1502,19 @@ body.dark .panel:not(.noglow):before,body.dark .login-card:before,body.dark .mod
 }
 /* forms and pop-ups get the whole screen on phones — no bottom bar over their last fields */
 body.modal-open .bottomnav{display:none !important}
+
+/* ============================================================
+   Modal speed: the page behind an open pop-up is covered, so its glass
+   blurs (panels, cards, pills, chips — 30+ nested backdrop-filters) are
+   switched off while a modal is open; redrawing all of them under the
+   overlay's own blur was what made Pay / Due / Edit pop-ups lag, worst
+   on phones. Phones also skip the overlay blur and just dim the page.
+   ============================================================ */
+body.modal-open .main *:not(.modal-bg):not(.modal-bg *),body.modal-open .sidebar,body.modal-open .sidebar *,
+body.modal-open .bottomnav{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.modal-bg{contain:layout paint}
+@media (max-width:900px){
+  .modal-bg{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:rgba(15,23,42,.55)!important}
+  .modal{background:var(--surface)!important}
+}
+@media (prefers-reduced-motion:reduce){.modal-bg.open .modal{animation:none}}

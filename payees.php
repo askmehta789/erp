@@ -729,7 +729,10 @@ function applyPayFilters(){
 function payQuick(pid,type){
   openEntry(type);
   var sel=document.querySelector('#enBg select[name=payee_id]'); if(sel) sel.value=String(pid);
-  var amt=document.querySelector('#enBg input[name=amount]'); if(amt) setTimeout(function(){amt.focus();},50);
+  enBalance();   /* show this payee's remaining balance right away */
+  /* jump to the amount only with a mouse — on a phone, focusing pops the keyboard mid-animation and the page lags */
+  var amt=document.querySelector('#enBg input[name=amount]');
+  if(amt && window.matchMedia('(hover:hover) and (pointer:fine)').matches) setTimeout(function(){amt.focus();},180);
 }
 ['npBg','enBg'].forEach(function(id){var m=document.getElementById(id);m.addEventListener('click',function(e){if(e.target===m)closeM(id);});});
 </script>

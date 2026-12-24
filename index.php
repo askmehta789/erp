@@ -151,7 +151,8 @@ foreach (rows("SELECT expense_date d, SUM(amount) a FROM $expTbl x WHERE expense
 }
 
 /* stock summary for dashboard */
-$prodRows    = rows("SELECT id, stock, low_stock, cost FROM products");
+ensure_no_restock_col();
+$prodRows    = rows("SELECT id, stock, low_stock, cost, no_restock FROM products");
 $stkProducts = count($prodRows);
 $stkUnits    = array_sum(array_column($prodRows,'stock'));
 try { ensure_stock_batches(); $stkValue = (float)val("SELECT COALESCE(SUM(qty_left*unit_cost),0) FROM stock_batches"); }
@@ -172,6 +173,7 @@ foreach (rows("SELECT product_id, status, COALESCE(courier_id,0) AS cid, SUM(qty
 }
 $stkOut=0; $stkLow=0;
 foreach ($prodRows as $p) {
+  if (!empty($p['no_restock'])) continue;   /* "Don't restock" products never raise a stock alert */
   $hand = max(0,(int)$p['stock'] - (int)($commitD[(int)$p['id']]['out'] ?? 0));
   $free = max(0,$hand - (int)($commitD[(int)$p['id']]['res'] ?? 0));
   if ($hand<=0) $stkOut++; elseif ($free<=(int)$p['low_stock']) $stkLow++;
@@ -225,7 +227,7 @@ if ($codThr > 0) {
 /* reorder suggestions */
 $reo = reorder_suggestions();
 if (count($reo))
-  $todo[] = ['🛒','var(--amber)', count($reo).' product'.(count($reo)>1?'s':'').' need reorder soon ('.e($reo[0]['name']).' ~'.$reo[0]['cover_days'].'d left)', 'products.php'];
+  $todo[] = ['🛒','var(--amber)', count($reo).' product'.(count($reo)>1?'s':'').' need reorder soon ('.e($reo[0]['name']).', '.((int)$reo[0]['stock']>0 ? (int)$reo[0]['stock'].' left' : 'out of stock').')', 'products.php'];
 if ($stkLow>0)       $todo[] = ['⚠️','var(--amber)', "$stkLow product".($stkLow>1?'s':'')." low on stock", 'products.php?f=low'];
 if ($codPending>0)   $todo[] = ['💰','var(--teal)',  money(round($codPending))." COD in transit (undelivered orders)", 'cod.php'];
 if ($returned>0)     $todo[] = ['↩️','var(--red)',   "$returned returned/cancelled — review why", 'reports.php'];

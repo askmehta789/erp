@@ -58,8 +58,9 @@ function ai_tool_get_business_snapshot(): array {
   $monthRev = (float)val("SELECT COALESCE(SUM(sell_price*qty),0) FROM orders WHERE status='delivered' AND order_date>=?", [$monthStart]);
   $monthOrders = (int)val("SELECT COUNT(*) FROM orders WHERE order_date>=?", [$monthStart]);
   $monthExp = (float)val("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date>=?", [$monthStart]);
-  $stkOut = (int)val("SELECT COUNT(*) FROM products WHERE stock<=0");
-  $stkLow = (int)val("SELECT COUNT(*) FROM products WHERE stock>0 AND stock<=low_stock");
+  ensure_no_restock_col();
+  $stkOut = (int)val("SELECT COUNT(*) FROM products WHERE stock<=0 AND no_restock=0");
+  $stkLow = (int)val("SELECT COUNT(*) FROM products WHERE stock>0 AND stock<=low_stock AND no_restock=0");
   $codPending = 0;
   try {
     $codIn = (float)val("SELECT COALESCE(SUM(sell_price*qty),0) FROM orders WHERE status='delivered' AND payment_type='cod'");
@@ -110,10 +111,11 @@ function ai_tool_get_expenses_summary(string $from, string $to, ?string $categor
 }
 function ai_tool_get_product_stock(?string $name=null): array {
   $name = trim((string)$name);
+  ensure_no_restock_col();
   if ($name !== '') {
-    $rows = rows("SELECT name,sku,stock,low_stock,price,cost FROM products WHERE name LIKE ? ORDER BY name LIMIT 20", ['%'.$name.'%']);
+    $rows = rows("SELECT name,sku,stock,low_stock,price,cost,no_restock FROM products WHERE name LIKE ? ORDER BY name LIMIT 20", ['%'.$name.'%']);
   } else {
-    $rows = rows("SELECT name,sku,stock,low_stock,price,cost FROM products ORDER BY stock ASC LIMIT 30");
+    $rows = rows("SELECT name,sku,stock,low_stock,price,cost FROM products WHERE no_restock=0 ORDER BY stock ASC LIMIT 30");
   }
   return ['currency'=>CURRENCY,'count'=>count($rows),'products'=>$rows];
 }

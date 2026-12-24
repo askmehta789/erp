@@ -418,6 +418,14 @@ function ensure_reorder_lead_col() {
   try { q("ALTER TABLE products ADD COLUMN IF NOT EXISTS reorder_lead_days INT NOT NULL DEFAULT 0"); } catch (Exception $e) {}
 }
 
+/* products.no_restock = 1 → "Don't restock": sell what's left, never buy again. Such a product
+   is left out of every reorder / low / out-of-stock alert, but keeps all its history.
+   Adding a new purchase batch switches it back on. */
+function ensure_no_restock_col() {
+  static $done=false; if($done) return; $done=true;
+  try { q("ALTER TABLE products ADD COLUMN IF NOT EXISTS no_restock TINYINT(1) NOT NULL DEFAULT 0"); } catch (Exception $e) {}
+}
+
 /* FIFO-stock reorder suggestions. Two independent triggers:
    1) velocity-based — days-of-cover from 28-day delivered sales falls at/under
       this product's own lead time (its reorder_lead_days override, else the
@@ -425,7 +433,7 @@ function ensure_reorder_lead_col() {
    2) reorder-point floor — stock has fallen to/below "Reorder At" (low_stock)
       even with no recent sales, so a slow mover doesn't silently run out. */
 function reorder_suggestions() {
-  ensure_reorder_lead_col();
+  ensure_reorder_lead_col(); ensure_no_restock_col();
   $leadGlobal = max(1, (int)setting('reorder_lead_days', 7));
   $out = [];
   try {
@@ -434,7 +442,7 @@ function reorder_suggestions() {
                    WHERE status='delivered' AND order_date >= DATE_SUB(CURDATE(), INTERVAL 28 DAY)
                    GROUP BY product_id") as $v)
       $vel[(int)$v['product_id']] = (float)$v['q'] / 28.0;   // units per day
-    foreach (rows("SELECT id,name,stock,low_stock,reorder_lead_days FROM products") as $p) {
+    foreach (rows("SELECT id,name,stock,low_stock,reorder_lead_days FROM products WHERE no_restock=0") as $p) {
       $pid = (int)$p['id']; $stock = (int)$p['stock']; $lowStock = (int)$p['low_stock'];
       $lead = (int)$p['reorder_lead_days'] ?: $leadGlobal;   // per-product override, else global
       $pd = $vel[$pid] ?? 0;

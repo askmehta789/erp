@@ -4,6 +4,7 @@ repair_zero_cost_profit();
 ensure_stock_batches();
 ensure_stock_damage();
 ensure_stock_samples();
+ensure_no_restock_col();
 ensure_vendor_returns();
 $canManageStock = can_manage_stock_adjustments();   /* Admin/Manager only — damage write-offs & sample set-asides */
 if (function_exists('ensure_hh_stock')) ensure_hh_stock();
@@ -240,6 +241,7 @@ require __DIR__.'/includes/header.php';
   <div>
     <div class="pdd-nm"><?= e($p['name']) ?></div>
     <div class="pdd-sub"><?= e($p['sku']) ?><?= $p['category']?' · '.e($p['category']):'' ?></div>
+    <?php if($p['no_restock']): ?><div class="pdd-badges"><span class="pdd-badge" style="background:var(--surface-2);color:var(--muted)">🚫 Not restocking</span></div><?php endif; ?>
     <?php if($adsVerdict==='stop'): ?><div class="pdd-badges"><span class="pdd-badge pdd-b-stop">🔴 Stop ads suggested</span></div>
     <?php elseif($adsVerdict==='watch'): ?><div class="pdd-badges"><span class="pdd-badge pdd-b-watch">🟡 Watch ad spend</span></div><?php endif; ?>
   </div>
@@ -248,8 +250,9 @@ require __DIR__.'/includes/header.php';
     <?php if($canManageStock): ?><button class="btn btn-sm" style="color:#dc2626" onclick="openDamage(<?= (int)$p['id'] ?>,'<?= e(addslashes($p['name'])) ?>',<?= (int)$st ?>)">💥 Mark Damaged</button>
     <button class="btn btn-sm" onclick="openSample(<?= (int)$p['id'] ?>,'<?= e(addslashes($p['name'])) ?>',<?= (int)$st ?>)">🎁 Mark Sample</button>
     <button class="btn btn-sm" style="color:#0369a1" onclick="openVReturn(<?= (int)$st ?>)">↩ Return to Vendor</button><?php endif; ?>
+    <form method="post" action="products.php" style="display:inline"><input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="<?= $p['no_restock']?'resume_restock':'stop_restock' ?>"><input type="hidden" name="ids" value="<?= (int)$p['id'] ?>"><input type="hidden" name="return_to" value="product_detail.php?id=<?= (int)$p['id'] ?>"><button class="btn btn-sm" title="<?= $p['no_restock']?'Turn reorder alerts back on':'Sell what is left and never buy it again — no more reorder alerts' ?>"><?= $p['no_restock']?'🔄 Restock again':"🚫 Don't restock" ?></button></form>
     <button class="btn btn-sm" data-rec="<?= e(json_encode($p)) ?>" onclick="crudEdit('products',this)">✏️ Edit</button>
-    <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Delete this product?')"><input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="delete"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn btn-sm" style="color:var(--red)">🗑 Delete</button></form>
+    <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Delete this product? Its old orders will lose the product name. To just stop buying it, use Don\'t restock instead.')"><input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="delete"><input type="hidden" name="id" value="<?= (int)$p['id'] ?>"><button class="btn btn-sm" style="color:var(--red)">🗑 Delete</button></form>
   </div>
 </div>
 

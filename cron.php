@@ -301,7 +301,8 @@ try {
       elseif(in_array($o['status'],['returned','cancelled'],true))$ret++;
       elseif($o['status']==='exchanged')$exch++; }
     $exp=(float)val("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date BETWEEN ? AND ?",[$from,$to]);
-    $lowStock=(int)val("SELECT COUNT(*) FROM products WHERE stock<=low_stock");
+    ensure_no_restock_col();
+    $lowStock=(int)val("SELECT COUNT(*) FROM products WHERE stock<=low_stock AND no_restock=0");
     $store=setting('store_name','Luprah Trading');
     $body="<h2>$store — Weekly Report</h2><p>$from → $to</p><table cellpadding='6' border='1' style='border-collapse:collapse'>
       <tr><td>Orders</td><td><b>".count($os)."</b></td></tr>

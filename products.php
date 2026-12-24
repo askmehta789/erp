@@ -8,6 +8,7 @@ ensure_stock_batches();
 ensure_stock_damage();
 ensure_stock_samples();
 ensure_vendor_returns();
+ensure_no_restock_col();
 if (function_exists('ensure_hh_stock')) ensure_hh_stock();
 if (function_exists('ensure_dropex_stock')) ensure_dropex_stock();
 try { q("CREATE TABLE IF NOT EXISTS suppliers (
@@ -34,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['r
       q("INSERT INTO stock_batches(product_id,purchase_date,qty_in,qty_left,unit_cost,note,supplier_id) VALUES(?,?,?,?,?,?,?)",
         [$pid, $pdate, $qty, $qty, $ucost, trim($_POST['note'] ?? ''), $supplierId]);
       $newBatchId=(int)db()->lastInsertId();
-      q("UPDATE products SET cost=? WHERE id=?",[$ucost,$pid]);   /* latest rate becomes the base cost */
+      q("UPDATE products SET cost=?, no_restock=0 WHERE id=?",[$ucost,$pid]);   /* latest rate becomes the base cost; bought again → back on the restock list */
       stock_cache($pid);
       /* vendor auto-billing: if this supplier is linked to a Payee, this purchase
          becomes a 'due' in their ledger automatically — one add, recorded everywhere */
@@ -263,6 +264,21 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && ($_POST['_action'] ?? '')==='bulk_cat
   log_activity("Bulk category change: $n products → $cat",'Products');
   header('Location: products.php'); exit;
 }
+/* "Don't restock" on/off — one product (card, alert, detail page) or many (bulk bar) */
+if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['stop_restock','resume_restock'], true)) {
+  check_csrf();
+  $stop = $_POST['_action']==='stop_restock';
+  $ids = array_values(array_unique(array_filter(array_map('intval', explode(',', (string)($_POST['ids'] ?? ''))))));
+  foreach ($ids as $pid) q("UPDATE products SET no_restock=? WHERE id=?",[$stop?1:0,$pid]);
+  if ($ids) {
+    $what = count($ids)===1 ? (string)val("SELECT name FROM products WHERE id=?",[$ids[0]]) : count($ids).' products';
+    log_activity(($stop?"Stopped restocking: ":"Restocking again: ").$what.' (#'.implode(', #',$ids).')','Products');
+    flash($stop ? "$what: marked \"Don't restock\". No more reorder alerts, and all sales history is kept. Find it under the \"Not restocking\" filter."
+                : "$what: back on the restock list.");
+  } else flash('Nothing selected.');
+  $returnTo = trim((string)($_POST['return_to'] ?? ''));
+  header('Location: '.((str_starts_with($returnTo,'product_detail.php?') || str_starts_with($returnTo,'products.php?')) ? $returnTo : 'products.php')); exit;
+}
 handle_crud('products');
 $PAGE_TITLE='Products & Stock';
 
@@ -416,10 +432,12 @@ foreach (rows("SELECT product_id, SUM(qty) AS q FROM orders
 $tProducts=count($products);
 $tStockUnits=array_sum(array_column($products,'stock'));
 $tOnHand=0;$tOut=0;$tRes=0;$tHH=0;$tDX=0;$tLow=0;
+$tStopped=0; $tGone=0;   /* "Don't restock" products, and those of them with nothing left anywhere */
 $deadStockValue=0; $deadStockCount=0;
 foreach($products as $__p){ $__s=$stockPos($__p); $__pid=(int)$__p['id'];
   $tOnHand+=$__s['hand']; $tOut+=$__s['out']; $tRes+=$__s['res']; $tHH+=$__s['hh']; $tDX+=$__s['dx'];
-  if($__s['free']<=(int)$__p['low_stock']) $tLow++;
+  if(!empty($__p['no_restock'])){ $tStopped++; if($__s['hand']+$__s['out']+$__s['hh']+$__s['dx']<=0) $tGone++; }
+  elseif($__s['free']<=(int)$__p['low_stock']) $tLow++;
   if($__s['hand']>0 && (($soldRecent[$__pid] ?? 0) === 0)) { $deadStockValue += $batVal[$__pid] ?? 0; $deadStockCount++; }
 }
 $tStockValue=array_sum($batVal);
@@ -510,11 +528,20 @@ require __DIR__.'/includes/header.php';
 .pd3-tile span{font-size:9.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.02em}
 .pd3-tile.b{border-top-color:#0369a1}.pd3-tile.g{border-top-color:#16a34a}.pd3-tile.a{border-top-color:#d97706}.pd3-tile.p{border-top-color:#7c3aed}.pd3-tile.t{border-top-color:#0d9488}.pd3-tile.r{border-top-color:#dc2626}
 
-.pd3-reocard{background:var(--amber-bg,#fff7ed);border:1px solid #fed7aa;border-radius:14px;padding:14px 16px;margin-bottom:14px}
-.pd3-reocard h3{font-size:12.5px;font-weight:900;color:#9a3412;margin-bottom:9px}
-.pd3-reorow{display:flex;align-items:center;gap:10px;padding:5px 0;flex-wrap:wrap;font-size:12.5px}
+.pd3-reocard{background:var(--surface);border:1px solid var(--border);border-left:4px solid #f59e0b;border-radius:14px;padding:12px 16px;margin-bottom:14px}
+.pd3-reocard h3{font-size:14px;font-weight:800;color:var(--ink);margin:0 0 4px}
+.pd3-reocard h3 small{font-size:12px;font-weight:600;color:var(--muted);margin-left:6px}
+.pd3-reorow{display:flex;align-items:center;gap:8px;padding:9px 0;flex-wrap:wrap;font-size:13px;border-top:1px solid var(--border)}
+.pd3-reorow[hidden]{display:none}
+.pd3-reorow form{margin:0}
+.pd3-reorow b small{display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-top:1px}
+.pd3-reono,.pd3-reomore{background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:8px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.pd3-reono:hover,.pd3-reomore:hover{border-color:var(--muted-2)}
+.pd3-reomore{margin-top:4px}
+.pd3-stockbadge.stop{background:var(--surface-2);color:var(--muted)}
 .pd3-reorow b{flex:1;color:var(--ink);font-weight:700;min-width:160px}
-.pd3-cp{background:#c2410c;color:#fff;border:0;border-radius:7px;padding:6px 12px;font-size:10.5px;font-weight:800;cursor:pointer;white-space:nowrap}
+@media(max-width:640px){.pd3-reorow b{flex-basis:100%}}
+.pd3-cp{background:#c2410c;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
 
 .pd3-flagrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
 .pd3-flag{border-radius:14px;padding:13px 16px;color:#fff}
@@ -638,14 +665,15 @@ button.pv-k{cursor:pointer}
 
 <?php if($reorder): ?>
 <div class="pd3-reocard">
-  <h3>🛒 Reorder Suggestions — sales velocity vs FIFO stock, or below a product's own "Reorder At"</h3>
-  <?php foreach(array_slice($reorder,0,8) as $r): ?>
-  <div class="pd3-reorow">
-    <b><?= e($r['name']) ?> — <?= (int)$r['stock'] ?> left<?= $r['per_week']>0 ? ' · ~'.$r['per_week'].'/week · ≈'.(int)$r['cover_days'].'d cover' : ' · at/below its reorder point (no recent sales)' ?></b>
-    <button type="button" class="pd3-cp" onclick="openStock(<?= (int)$r['id'] ?>,'<?= e(addslashes($r['name'])) ?>',0,<?= (int)$r['suggest'] ?>)">🛒 Create Purchase (~<?= (int)$r['suggest'] ?> pcs)</button>
+  <h3><?= count($reorder) ?> product<?= count($reorder)===1?'':'s' ?> to reorder <small>Not buying one again? Choose "Don't restock".</small></h3>
+  <?php foreach($reorder as $i=>$r): ?>
+  <div class="pd3-reorow"<?= $i>=3?' hidden':'' ?>>
+    <b><?= e($r['name']) ?><small><?= (int)$r['stock']>0 ? (int)$r['stock'].' left' : 'Out of stock' ?><?= $r['per_week']>0 ? ' · sells about '.$r['per_week'].' a week'.((int)$r['stock']>0 ? ' · lasts about '.(int)$r['cover_days'].' day'.((int)$r['cover_days']===1?'':'s') : '') : ' · no sales in 28 days' ?></small></b>
+    <form method="post"><input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="stop_restock"><input type="hidden" name="ids" value="<?= (int)$r['id'] ?>"><button class="pd3-reono">Don't restock</button></form>
+    <button type="button" class="pd3-cp" onclick="openStock(<?= (int)$r['id'] ?>,'<?= e(addslashes($r['name'])) ?>',0,<?= (int)$r['suggest'] ?>)">Add purchase (~<?= (int)$r['suggest'] ?> pcs)</button>
   </div>
   <?php endforeach; ?>
-  <div class="muted" style="font-size:10.5px;margin-top:6px">Set a product's own lead time via Edit Product → "Reorder Lead Time" to override the global default.</div>
+  <?php if(count($reorder)>3): ?><button type="button" class="pd3-reomore" onclick="this.parentNode.querySelectorAll('.pd3-reorow[hidden]').forEach(function(r){r.hidden=false;});this.remove()">Show <?= count($reorder)-3 ?> more</button><?php endif; ?>
 </div>
 <?php endif; ?>
 
@@ -719,7 +747,7 @@ $kpis = array_merge($kpis, [
   <button type="button" class="btn btn-sm" onclick="pd3ExportCSV()">⬇ CSV</button>
 </div>
 <div class="pd3-filterbar">
-  <button type="button" class="pd3-fchip on" data-f="all">All (<?= count($products) ?>)</button>
+  <button type="button" class="pd3-fchip on" data-f="all">All (<?= count($products)-$tGone ?>)</button>
   <button type="button" class="pd3-fchip" data-f="out">🔴 Out of Stock</button>
   <button type="button" class="pd3-fchip" data-f="low">🟡 Low Stock</button>
   <button type="button" class="pd3-fchip" data-f="profit">📈 Profitable</button>
@@ -727,6 +755,7 @@ $kpis = array_merge($kpis, [
   <button type="button" class="pd3-fchip" data-f="dead">💀 Dead Stock</button>
   <button type="button" class="pd3-fchip" data-f="aging">⏳ Aging <?= $stockAgeWarnDays ?>d+</button>
   <button type="button" class="pd3-fchip" data-f="highrto">🔁 High RTO</button>
+  <?php if($tStopped): ?><button type="button" class="pd3-fchip" data-f="stopped">🚫 Not restocking (<?= $tStopped ?>)</button><?php endif; ?>
 </div>
 
 <form method="post" id="pd3BulkForm">
@@ -735,6 +764,8 @@ $kpis = array_merge($kpis, [
   <span><b id="pd3BulkCount">0</b> selected</span>
   <input type="text" name="category" placeholder="New category…" style="border:1px solid var(--border);border-radius:7px;padding:5px 9px;font-size:11px">
   <button type="submit">Apply Category to Selected</button>
+  <button type="submit" name="_action" value="stop_restock" style="background:#475569">Don't restock</button>
+  <?php if($tStopped): ?><button type="submit" name="_action" value="resume_restock" style="background:#0369a1">Restock again</button><?php endif; ?>
   <button type="button" class="clear" onclick="pd3ClearBulk()">✕ Clear</button>
 </div>
 </form>
@@ -742,7 +773,9 @@ $kpis = array_merge($kpis, [
 <div class="pd3-grid" id="pd3Grid">
 <?php foreach($products as $p): $a=$agg[$p['id']]??['sold'=>0,'rev'=>0,'profit'=>0,'orders'=>0,'returned'=>0];
   $sp=$stockPos($p); $st=$sp['hand'];
-  $isOut=$st<=0; $isLow=!$isOut && $sp['free']<=(int)$p['low_stock'];
+  $stopped=!empty($p['no_restock']);
+  $gone=$stopped && $sp['hand']+$sp['out']+$sp['hh']+$sp['dx']<=0;   /* finished for good → only under "Not restocking" or in search */
+  $isOut=!$stopped && $st<=0; $isLow=!$stopped && !$isOut && $sp['free']<=(int)$p['low_stock'];
   $spTotal=max(1,$sp['hand']+$sp['out']+$sp['hh']+$sp['dx']);
   $adsP=$adsFor($p); $gross=$a['profit']; $prof=$gross-$adsP;
   $roas=$adsP>0 ? round($a['rev']/$adsP,2) : null;
@@ -779,7 +812,7 @@ $kpis = array_merge($kpis, [
   $hueSeed = crc32($p['name']) % 5;
   $hueBg = [['#93c5fd','#0369a1'],['#c7d2fe','#4338ca'],['#fde68a','#d97706'],['#a7f3d0','#0d9488'],['#fbcfe8','#be185d']][$hueSeed];
 ?>
-<div class="pd3-card <?= $cardCls ?>" data-name="<?= e(mb_strtolower($p['name'].' '.$p['sku'])) ?>" data-dispname="<?= e($p['name']) ?>" data-sku="<?= e($p['sku']) ?>" data-category="<?= e($p['category']) ?>" data-stock="<?= $stockFilter ?>" data-profit="<?= $profitFilter ?>" data-dead="<?= $deadStock?'1':'0' ?>" data-aging="<?= $agingFlag?'1':'0' ?>" data-onhand="<?= (int)$st ?>" data-courier="<?= (int)$sp['out'] ?>" data-hh="<?= (int)$sp['hh'] ?>" data-dx="<?= (int)$sp['dx'] ?>" data-reserved="<?= (int)$sp['res'] ?>" data-value="<?= round($stockValue,2) ?>" data-sold="<?= (int)$a['sold'] ?>" data-profitval="<?= round($prof,2) ?>" data-roas="<?= $roas!==null?$roas:'' ?>" data-age="<?= $ageDays ?>" data-cover="<?= $coverDays ?>" data-retrate="<?= $retRate ?>" data-highrto="<?= $highRto?'1':'0' ?>">
+<div class="pd3-card <?= $cardCls ?>"<?= $gone?' style="display:none"':'' ?> data-stopped="<?= $stopped?'1':'0' ?>" data-gone="<?= $gone?'1':'0' ?>" data-name="<?= e(mb_strtolower($p['name'].' '.$p['sku'])) ?>" data-dispname="<?= e($p['name']) ?>" data-sku="<?= e($p['sku']) ?>" data-category="<?= e($p['category']) ?>" data-stock="<?= $stockFilter ?>" data-profit="<?= $profitFilter ?>" data-dead="<?= $deadStock?'1':'0' ?>" data-aging="<?= $agingFlag?'1':'0' ?>" data-onhand="<?= (int)$st ?>" data-courier="<?= (int)$sp['out'] ?>" data-hh="<?= (int)$sp['hh'] ?>" data-dx="<?= (int)$sp['dx'] ?>" data-reserved="<?= (int)$sp['res'] ?>" data-value="<?= round($stockValue,2) ?>" data-sold="<?= (int)$a['sold'] ?>" data-profitval="<?= round($prof,2) ?>" data-roas="<?= $roas!==null?$roas:'' ?>" data-age="<?= $ageDays ?>" data-cover="<?= $coverDays ?>" data-retrate="<?= $retRate ?>" data-highrto="<?= $highRto?'1':'0' ?>">
   <input type="checkbox" class="pd3-chk pd3-sel" value="<?= (int)$p['id'] ?>">
   <div class="pd3-imgband<?= $p['image']?' has-photo':'' ?>" style="<?= $p['image']?'':'background:linear-gradient(135deg,'.$hueBg[0].','.$hueBg[1].')' ?>">
     <?php if($p['image']): ?><img src="<?= e(img_thumb($p['image'], 320)) ?>" alt="<?= e($p['name']) ?>" loading="lazy" decoding="async" width="320" height="130">
@@ -795,8 +828,8 @@ $kpis = array_merge($kpis, [
     <div class="pd3-nm"><?= e($p['name']) ?></div>
     <div class="pd3-sku"><?= e($p['sku']) ?><?= $p['category']?' · '.e($p['category']):'' ?></div>
 
-    <div class="pd3-stockbadge <?= $isOut?'out':($isLow?'low':'ok') ?>">
-      <?= $isOut ? '🔴 Out of Stock' : ($isLow ? '🟡 Low Stock — '.number_format($st).' left' : '🟢 In Stock — '.number_format($st)) ?>
+    <div class="pd3-stockbadge <?= $stopped?'stop':($isOut?'out':($isLow?'low':'ok')) ?>">
+      <?= $stopped ? ($st>0 ? '🚫 Not restocking — '.number_format($st).' left' : '🚫 Not restocking — sold out') : ($isOut ? '🔴 Out of Stock' : ($isLow ? '🟡 Low Stock — '.number_format($st).' left' : '🟢 In Stock — '.number_format($st))) ?>
     </div>
 
     <div class="pd3-stockbar" title="green = shelf · amber = courier · purple = Hungry Hunter · blue = Dropex">
@@ -963,7 +996,9 @@ function pd3ApplyFilters(){
   document.querySelectorAll('.pd3-card').forEach(function(card){
     var okSearch = !q || (card.getAttribute('data-name')||'').indexOf(q)!==-1;
     var okFilter = true;
-    if(pd3ActiveFilter==='out') okFilter = card.getAttribute('data-stock')==='out';
+    if(pd3ActiveFilter==='all') okFilter = !!q || card.getAttribute('data-gone')!=='1';   /* finished products still turn up in search */
+    else if(pd3ActiveFilter==='stopped') okFilter = card.getAttribute('data-stopped')==='1';
+    else if(pd3ActiveFilter==='out') okFilter = card.getAttribute('data-stock')==='out';
     else if(pd3ActiveFilter==='low') okFilter = card.getAttribute('data-stock')==='low';
     else if(pd3ActiveFilter==='profit') okFilter = card.getAttribute('data-profit')==='profit';
     else if(pd3ActiveFilter==='loss') okFilter = card.getAttribute('data-profit')==='loss';

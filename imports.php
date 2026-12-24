@@ -12,7 +12,7 @@
    saving re-spreads them and fixes the cost of pieces already sold.
    ============================================================ */
 require_once __DIR__.'/functions.php'; require_login(); require_page_access();
-ensure_stock_batches(); ensure_vendor_autobill(); ensure_payees();
+ensure_stock_batches(); ensure_vendor_autobill(); ensure_payees(); ensure_no_restock_col();
 try { q("CREATE TABLE IF NOT EXISTS suppliers (
   id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(140) NOT NULL, contact VARCHAR(120),
   city VARCHAR(80), category VARCHAR(60), balance DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -139,6 +139,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
           q("INSERT INTO stock_batches(product_id,purchase_date,qty_in,qty_left,unit_cost,note,supplier_id,import_id,import_price) VALUES(?,?,?,?,0,?,?,?,?)",
             [$l['pid'],$date,$l['qty'],$l['qty'],'Import'.($ref!==''?' '.$ref:' #'.$id),$sid,$id,$l['price']]);
           $keep[]=(int)db()->lastInsertId();
+          q("UPDATE products SET no_restock=0 WHERE id=?",[$l['pid']]);   /* bought again → back on the restock list */
         }
       }
       foreach (rows("SELECT * FROM stock_batches WHERE import_id=?",[$id]) as $b) {

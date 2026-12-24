@@ -121,8 +121,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 }
 
 /* $m is a BS (Nepali) 'Y-m' key — real Nepali-month boundaries, not the AD calendar month */
-$m = preg_match('/^\d{4}-\d{2}$/', $_GET['m'] ?? '') ? $_GET['m'] : bs_ym_of(date('Y-m-d'));
-$d = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['d'] ?? '') ? $_GET['d'] : date('Y-m-d');
+$d = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['d'] ?? '') && strtotime($_GET['d']) ? $_GET['d'] : date('Y-m-d');
+/* no month given → the month that day falls in */
+$m = preg_match('/^\d{4}-\d{2}$/', $_GET['m'] ?? '') ? $_GET['m'] : bs_ym_of($d);
 $empFilter = (int)($_GET['emp'] ?? 0);
 $mParts = array_map('intval', explode('-', $m));
 $bsY = $mParts[0]; $bsM = $mParts[1];
@@ -231,15 +232,44 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
     .lm-back:hover{color:var(--brand);border-color:var(--brand);background:rgba(99,102,241,.06)}
   </style>
   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-    <form method="get" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-      <input type="hidden" name="emp" value="<?= (int)$empFilter ?>">
-      <a class="btn btn-sm" href="?m=<?= e(bs_ym_add($m,-1)) ?>&emp=<?= $empFilter ?>&d=<?= e($d) ?>" title="Previous Nepali month">◀</a>
-      <span style="font-weight:800;padding:0 4px;white-space:nowrap"><?= e(bs_ym_label($m)) ?></span>
-      <a class="btn btn-sm" href="?m=<?= e(bs_ym_add($m,1)) ?>&emp=<?= $empFilter ?>&d=<?= e($d) ?>" title="Next Nepali month">▶</a>
-      <input type="hidden" name="m" value="<?= e($m) ?>">
-      <input type="date" name="d" value="<?= e($d) ?>" title="Logging date">
-      <button class="btn btn-sm">Go</button>
-    </form>
+    <?php
+      $lmToday=date('Y-m-d');
+      $dayUrl=fn($day)=>'?m='.urlencode(bs_ym_of($day)).'&d='.urlencode($day).($empFilter?'&emp='.$empFilter:'');
+      /* changing month lands on a day inside it: today if it's this month, else its 1st */
+      $monUrl=function($n) use($m,$empFilter,$lmToday){ $k=bs_ym_add($m,$n); $p=array_map('intval',explode('-',$k)); $r=bs_month_range($p[0],$p[1]);
+        $day=(!$r || $k===bs_ym_of($lmToday)) ? $lmToday : $r[0];
+        return '?m='.urlencode($k).'&d='.urlencode($day).($empFilter?'&emp='.$empFilter:''); };
+      $dTs=strtotime($d);
+    ?>
+    <div class="lm-nav">
+      <div class="lm-step">
+        <a href="<?= e($monUrl(-1)) ?>" title="Previous Nepali month" aria-label="Previous month">‹</a>
+        <span class="lm-lbl"><small>Month</small><b><?= e(bs_ym_label($m)) ?></b></span>
+        <a href="<?= e($monUrl(1)) ?>" title="Next Nepali month" aria-label="Next month">›</a>
+      </div>
+      <div class="lm-step lm-day">
+        <a href="<?= e($dayUrl(date('Y-m-d',strtotime('-1 day',$dTs)))) ?>" title="Previous day" aria-label="Previous day">‹</a>
+        <button type="button" class="lm-lbl" onclick="lmPickDay()" title="Click to pick any date">
+          <small><?= $d===$lmToday?'Today · ':'' ?><?= e(date('l',$dTs)) ?></small><b><?= e(date('d M',$dTs)) ?> · <?= e(bs_pretty($d)) ?> <i>📅</i></b>
+          <input type="date" name="d" id="lm_day" value="<?= e($d) ?>" tabindex="-1" aria-label="Pick a date" onclick="event.stopPropagation()" onchange="if(this.value)location.href='?d='+this.value<?= $empFilter?"+'&emp=".$empFilter."'":'' ?>">
+        </button>
+        <a href="<?= e($dayUrl(date('Y-m-d',strtotime('+1 day',$dTs)))) ?>" title="Next day" aria-label="Next day">›</a>
+      </div>
+      <?php if($d!==$lmToday): ?><a class="lm-today" href="<?= e($dayUrl($lmToday)) ?>">Today</a><?php endif; ?>
+    </div>
+    <style>
+      .lm-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+      .lm-step{display:inline-flex;align-items:center;height:46px;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
+      .lm-step>a{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;color:var(--ink);font-size:22px;line-height:1;text-decoration:none;transition:background .15s,color .15s}
+      .lm-step>a:hover{background:var(--brand);color:#fff}
+      .lm-lbl{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 10px;min-width:92px;border:0;background:none;color:var(--ink);font:inherit;line-height:1.25;white-space:nowrap}
+      .lm-lbl small{font-size:10.5px;font-weight:700;color:var(--muted)} .lm-lbl b{font-size:13.5px;font-weight:800} .lm-lbl i{font-style:normal;font-size:11px}
+      .lm-day .lm-lbl{min-width:166px;height:36px;border-radius:10px;cursor:pointer} .lm-day .lm-lbl:hover{background:var(--surface-2)}
+      .lm-day input{position:absolute;left:50%;bottom:0;width:1px;height:1px;opacity:0;padding:0;border:0;min-height:0;pointer-events:none}
+      .lm-today{padding:0 14px;height:36px;display:inline-flex;align-items:center;border-radius:99px;background:rgba(99,102,241,.12);color:var(--brand);font-size:12.5px;font-weight:800;text-decoration:none}
+      @media(max-width:560px){.lm-nav,.lm-step{width:100%}.lm-lbl{flex:1}.lm-today{width:100%;justify-content:center}}
+    </style>
+    <script>function lmPickDay(){var i=document.getElementById('lm_day');try{i.showPicker();}catch(e){i.focus();i.click();}}</script>
     <button class="btn btn-primary" onclick="openEntry()">＋ Add Lunch Entry</button>
   </div>
 </div>
@@ -262,6 +292,7 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
 .cal-tbl th{font-weight:800;color:var(--muted);padding:2px 0;min-width:24px}
 .cal-tbl td.cal-name{text-align:left;padding:2px 10px 2px 2px;font-weight:700;white-space:nowrap;position:sticky;left:0;background:var(--surface);z-index:1}
 .cal-today{background:rgba(99,102,241,.12);border-radius:4px}
+.cal-tbl th.cal-sel{background:var(--brand);color:#fff;border-radius:6px}
 .cal-cell a{display:block;text-decoration:none;border-radius:4px;padding:4px 0;font-weight:800;min-width:22px}
 .cal-ok a{background:var(--green-bg);color:var(--green)}
 .cal-noorder a{background:var(--surface-2);color:var(--muted)}
@@ -280,7 +311,7 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
     <table class="cal-tbl"><thead><tr>
       <th class="cal-name">Employee</th>
       <?php foreach($calDays as $cd): $isToday=$cd['ad']===$calToday; ?>
-        <th class="<?= $isToday?'cal-today':'' ?>" title="<?= e(date('d M Y',strtotime($cd['ad']))) ?>"><?= np_digits($cd['bs']) ?></th>
+        <th class="<?= $isToday?'cal-today':'' ?><?= $cd['ad']===$d?' cal-sel':'' ?>" title="<?= e(date('d M Y',strtotime($cd['ad']))) ?>"><?= np_digits($cd['bs']) ?></th>
       <?php endforeach; ?>
     </tr></thead><tbody>
     <?php foreach($scopeEmps as $e): $eid=(int)$e['id']; ?>

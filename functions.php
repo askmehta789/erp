@@ -686,7 +686,7 @@ function ensure_lunch_system() {
     employee_id INT NOT NULL,
     order_date DATE NOT NULL,
     order_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-    attendance VARCHAR(10) NOT NULL DEFAULT 'present',   /* present | leave | wfh | holiday */
+    attendance VARCHAR(10) NOT NULL DEFAULT 'present',   /* present | half | leave | wfh | holiday */
     lunch_ordered TINYINT(1) NOT NULL DEFAULT 1,         /* did they order lunch that day */
     note VARCHAR(160) DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -711,7 +711,7 @@ function ensure_lunch_system() {
   try { q("ALTER TABLE salary_entries ADD COLUMN IF NOT EXISTS source VARCHAR(20) NULL"); } catch (Exception $e) {}
   try { q("ALTER TABLE employees ADD COLUMN IF NOT EXISTS is_company TINYINT(1) NOT NULL DEFAULT 0"); } catch (Exception $e) {}
   /* seed defaults once so the settings table (not scattered PHP fallbacks) stays the one source of truth */
-  foreach (['lunch_leave_days'=>'4','lunch_month_days'=>'30','lunch_pay_unused'=>'yes','lunch_over_allowance'=>'review'] as $k=>$v) {
+  foreach (['lunch_leave_days'=>'4','lunch_month_days'=>'30','lunch_pay_unused'=>'yes','lunch_over_allowance'=>'review','half_day_mode'=>'deduct'] as $k=>$v) {
     try { q("INSERT IGNORE INTO settings(skey,svalue) VALUES(?,?)", [$k,$v]); } catch (Exception $e) {}
   }
 }
@@ -721,6 +721,10 @@ function lunch_leave_days_setting()  { return (int)setting('lunch_leave_days', 4
 function lunch_month_days_setting()  { return (int)setting('lunch_month_days', 30); }
 function lunch_eligible_days_setting() { return max(0, lunch_month_days_setting() - lunch_leave_days_setting()); }
 function lunch_over_allowance_setting() { $v=strtolower((string)setting('lunch_over_allowance','review')); return in_array($v,['ignore','deduct'],true) ? $v : 'review'; }
+
+/* half day: 'deduct' = always cut half a day's salary; 'leave' = counts as ½ leave, so free leave days cover it first */
+function half_day_mode() { return setting('half_day_mode','deduct')==='leave' ? 'leave' : 'deduct'; }
+function attendance_types() { return ['present'=>'Present','half'=>'Half Day','wfh'=>'Work From Home','leave'=>'Leave','holiday'=>'Holiday']; }
 
 /* the business rule, for one employee on one day — the single source of truth */
 function lunch_day_calc($rate, $attendance, $lunchOrdered, $orderAmount) {
@@ -735,7 +739,12 @@ function lunch_day_calc($rate, $attendance, $lunchOrdered, $orderAmount) {
        No lunch to pay for, and it must never count against the employee's leave tally. */
     return ['allowance'=>0.0,'actual'=>0.0,'adjustment'=>0.0,'extra'=>0.0,'status'=>'holiday'];
   }
-  if ($attendance !== 'present') {
+  /* half day: they were in the office, so a lunch they ordered counts as usual — but with no
+     lunch ordered there is no unused-allowance payout to soften the half-day cut */
+  if ($attendance === 'half' && !$lunchOrdered) {
+    return ['allowance'=>0.0,'actual'=>0.0,'adjustment'=>0.0,'extra'=>0.0,'status'=>'half'];
+  }
+  if ($attendance !== 'present' && $attendance !== 'half') {
     return ['allowance'=>0.0,'actual'=>0.0,'adjustment'=>0.0,'extra'=>0.0,'status'=>'leave'];
   }
   if (!$lunchOrdered) {
@@ -762,10 +771,11 @@ function lunch_monthly_agg($mStart, $mEnd, $empFilter = 0) {
   $out = [];
   foreach (rows($sql, [$mStart, $mEnd]) as $r) {
     $eid = (int)$r['employee_id'];
-    if (!isset($out[$eid])) $out[$eid] = ['days_present'=>0,'days_leave'=>0,'days_wfh'=>0,'days_holiday'=>0,'ordered'=>0.0,'allowance'=>0.0,'adjustment'=>0.0,'extra'=>0.0,'review'=>0,'deducted'=>0,'entries'=>0];
+    if (!isset($out[$eid])) $out[$eid] = ['days_present'=>0,'days_half'=>0,'days_leave'=>0,'days_wfh'=>0,'days_holiday'=>0,'ordered'=>0.0,'allowance'=>0.0,'adjustment'=>0.0,'extra'=>0.0,'review'=>0,'deducted'=>0,'entries'=>0];
     $c = lunch_day_calc($r['lunch_rate'], $r['attendance'], (int)$r['lunch_ordered'], $r['order_amount']);
     $out[$eid]['entries']++;
     if ($r['attendance'] === 'present') $out[$eid]['days_present']++;
+    elseif ($r['attendance'] === 'half') $out[$eid]['days_half']++;
     elseif ($r['attendance'] === 'wfh') $out[$eid]['days_wfh']++;
     elseif ($r['attendance'] === 'holiday') $out[$eid]['days_holiday']++;
     else $out[$eid]['days_leave']++;
@@ -810,18 +820,22 @@ function lunch_sync_salary_entry($employeeId, $ym) {
    Nepali month. Leave days logged in Lunch Management beyond that are cut from salary
    at base ÷ days-in-that-BS-month per day. Kept as ONE auto 'deduction' row per
    employee/month (source='leave_auto'), always replaced on re-sync, never stacked.
+   Half days: half a day's salary each, or ½ leave each when half_day_mode='leave'.
    Holidays and work-from-home never count as leave. Excluded staff (owners) are skipped. */
 function leave_deduction_info($employeeId, $ym) {
   $employeeId=(int)$employeeId;
   $parts = array_map('intval', explode('-', (string)$ym));
   $range = bs_month_range($parts[0] ?? 0, $parts[1] ?? 0);
   $free = lunch_leave_days_setting();
-  $out = ['leave'=>0,'free'=>$free,'extra'=>0,'per_day'=>0.0,'amount'=>0.0,'month_days'=>0];
+  $out = ['half'=>0,'half_cut'=>0.0,'leave'=>0,'free'=>$free,'extra'=>0,'per_day'=>0.0,'amount'=>0.0,'month_days'=>0];
   if (!$employeeId || !$range) return $out;
   [$mStart,$mEnd] = $range;
   $out['month_days'] = (int)round((strtotime($mEnd)-strtotime($mStart))/86400)+1;
   $agg = lunch_monthly_agg($mStart, $mEnd, $employeeId);
   $out['leave'] = (int)($agg[$employeeId]['days_leave'] ?? 0);
+  $out['half'] = (int)($agg[$employeeId]['days_half'] ?? 0);
+  if (half_day_mode()==='leave') $out['leave'] += $out['half']*0.5;   /* ½ leave each */
+  else $out['half_cut'] = $out['half']*0.5;                          /* days cut directly */
   $out['extra'] = max(0, $out['leave'] - $free);
   $emp = row("SELECT salary FROM employees WHERE id=?",[$employeeId]);
   $base = salary_base_for($employeeId, $ym, (float)($emp['salary'] ?? 0));
@@ -829,7 +843,7 @@ function leave_deduction_info($employeeId, $ym) {
   $out['month_days'] = max(1, lunch_month_days_setting());
   $out['base'] = $base;
   $out['per_day'] = round($base / $out['month_days'], 2);
-  $out['amount'] = round($out['extra'] * $base / $out['month_days'], 2);
+  $out['amount'] = round(($out['extra']+$out['half_cut']) * $base / $out['month_days'], 2);
   return $out;
 }
 function leave_sync_salary_entry($employeeId, $ym) {
@@ -838,6 +852,12 @@ function leave_sync_salary_entry($employeeId, $ym) {
   $i = leave_deduction_info($employeeId, $ym);
   $cur = row("SELECT id,amount,note FROM salary_entries WHERE employee_id=? AND ym=? AND type='deduction' AND source='leave_auto' ORDER BY id LIMIT 1",[$employeeId,$ym]);
   $note = $i['extra'].' extra leave day'.($i['extra']==1?'':'s').' ('.$i['leave'].' taken, '.$i['free'].' free) × '.money($i['base'] ?? 0).' ÷ '.$i['month_days'].' days';
+  if ($i['half_cut'] > 0) {
+    $hd = $i['half'].' half day'.($i['half']==1?'':'s');
+    $note = $i['extra'] > 0
+      ? $i['extra'].' extra leave day'.($i['extra']==1?'':'s').' ('.$i['leave'].' taken, '.$i['free'].' free) + '.$hd.' = '.($i['extra']+$i['half_cut']).' days × '.money($i['base'] ?? 0).' ÷ '.$i['month_days'].' days'
+      : $hd.' × ½ × '.money($i['base'] ?? 0).' ÷ '.$i['month_days'].' days';
+  }
   if ($i['amount'] > 0.009) {
     if ($cur && abs((float)$cur['amount']-$i['amount'])<0.009 && $cur['note']===$note) return $i['amount'];
     q("DELETE FROM salary_entries WHERE employee_id=? AND ym=? AND type='deduction' AND source='leave_auto'", [$employeeId, $ym]);

@@ -95,7 +95,26 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     /* lunch is entirely Lunch Management's domain now — it auto-syncs its own
        'lunch' row (source='lunch_mgmt') from the daily entries there, so this
        page no longer accepts manual Lunch entries at all */
-    if ($type==='lunch') {
+    if (($_POST['type'] ?? '')==='halfday') {
+      /* a half day is attendance, not a typed amount: mark the day, and the salary cut follows from it */
+      $hd=preg_match('/^\d{4}-\d{2}-\d{2}$/',$_POST['entry_date'] ?? '')?$_POST['entry_date']:date('Y-m-d');
+      $ym=bs_ym_of($hd);
+      $he=$eid ? row("SELECT name,COALESCE(lunch_mode,'included') lm FROM employees WHERE id=?",[$eid]) : null;
+      if (!$he) flash('Pick an employee.');
+      elseif ($he['lm']==='excluded') flash($he['name'].' is excluded from attendance (see their HRM profile), so a half day can\'t be recorded.');
+      else {
+        $was=row("SELECT * FROM lunch_orders WHERE employee_id=? AND order_date=?",[$eid,$hd]);
+        /* already logged that day: keep the lunch and remark, change only the attendance */
+        if ($was) q("UPDATE lunch_orders SET attendance='half', note=? WHERE id=?",[$note!==''?$note:$was['note'],$was['id']]);
+        else q("INSERT INTO lunch_orders(employee_id,order_date,order_amount,attendance,lunch_ordered,note) VALUES(?,?,0,'half',0,?)",[$eid,$hd,$note]);
+        lunch_sync_salary_entry($eid,$ym);
+        $hi=leave_deduction_info($eid,$ym);
+        log_activity("Half day for ".$he['name']." on $hd",'Salary');
+        flash('Half day recorded for '.$he['name'].' — '.dual_date($hd).'. '
+          .($was && !in_array($was['attendance'],['present','half'],true) ? 'It was marked '.(attendance_types()[$was['attendance']] ?? 'Leave').' before. ' : '')
+          .(half_day_mode()==='leave' ? 'Counted as ½ leave.' : ($was && $was['attendance']==='half' ? 'That day was already a half day, so nothing more is cut.' : money($hi['base']/$hi['month_days']/2).' cut from salary.')));
+      }
+    } elseif ($type==='lunch') {
       flash('Lunch adjustments are managed on the Lunch Management page now — log the daily entry there instead.');
     } elseif ($eid && $amt>0) {
       q("INSERT INTO salary_entries(employee_id,ym,type,amount,entry_date,note) VALUES(?,?,?,?,?,?)",
@@ -338,7 +357,7 @@ $stPill=fn($s)=>['Paid'=>'p-green','Partial'=>'p-yellow','Pending'=>'p-red'][$s]
       <td class="num right" style="color:var(--green)"><?= $r['bon']>0?'+'.money($r['bon']):'—' ?></td>
       <td class="num right" style="color:<?= $r['lun']<-0.009?'var(--red)':'var(--orange)' ?>"><?= $r['lun']>0.009?'+'.money($r['lun']):($r['lun']<-0.009?money($r['lun']):'—') ?></td>
       <?php $li=$leaveInfo[$r['id']] ?? null; ?>
-      <td class="num right" style="color:var(--red)"><?= $r['ded']>0?'−'.money($r['ded']):'—' ?><?php if($li && $li['leave']>0): ?><br><span class="pill <?= $li['extra']>0?'p-red':'p-green' ?>" style="font-size:10px;white-space:nowrap" title="<?= $li['extra']>0?e($li['extra'].' day(s) over the '.$li['free'].' free leave days × ('.money($li['base']).' ÷ '.$li['month_days'].' days)'):'Within the '.$li['free'].' free leave days' ?>">🏖 <?= (int)$li['leave'] ?>/<?= (int)$li['free'] ?> leave<?= $li['extra']>0?' · −'.money($li['amount']):'' ?></span><?php endif; ?></td>
+      <td class="num right" style="color:var(--red)"><?= $r['ded']>0?'−'.money($r['ded']):'—' ?><?php if($li && $li['half']>0): ?><br><span class="pill p-yellow" style="font-size:10px;white-space:nowrap" title="<?= $li['half_cut']>0?'Half a day of salary cut for each':'Each counts as ½ leave' ?>">½ <?= (int)$li['half'] ?> half day<?= $li['half']==1?'':'s' ?><?= $li['half_cut']>0?' · −'.money($li['half_cut']*$li['base']/$li['month_days']):'' ?></span><?php endif; ?><?php if($li && $li['leave']>0): ?><br><span class="pill <?= $li['extra']>0?'p-red':'p-green' ?>" style="font-size:10px;white-space:nowrap" title="<?= $li['extra']>0?e($li['extra'].' day(s) over the '.$li['free'].' free leave days × ('.money($li['base']).' ÷ '.$li['month_days'].' days)'):'Within the '.$li['free'].' free leave days' ?>">🏖 <?= $li['leave']+0 ?>/<?= (int)$li['free'] ?> leave<?= $li['extra']>0?' · −'.money($li['extra']*$li['base']/$li['month_days']):'' ?></span><?php endif; ?></td>
       <td class="num right" style="font-weight:700"><?= money($r['payable']) ?></td>
       <td class="num right"><?= $r['adv']>0?money($r['adv']):'—' ?></td>
       <td class="num right"><?= $r['pay']>0?money($r['pay']):'—' ?></td>
@@ -453,7 +472,7 @@ $stPill=fn($s)=>['Paid'=>'p-green','Partial'=>'p-yellow','Pending'=>'p-red'][$s]
       <td><?= e($TYPES[$en['type']] ?? $en['type']) ?></td>
       <td style="text-align:right;font-weight:700;color:<?= $en['type']==='deduction'?'var(--red)':($en['type']==='lunch'?'var(--orange)':'var(--ink)') ?>"><?= money($en['amount']) ?></td>
       <td class="muted" style="white-space:normal"><?= e($en['note'] ?: '—') ?></td>
-      <?php if($isAdmin): ?><td><form method="post" style="display:inline" onsubmit="return confirm('Delete this entry?')"><input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="del"><input type="hidden" name="id" value="<?= (int)$en['id'] ?>"><input type="hidden" name="m" value="<?= e($m) ?>"><button class="rowdel">🗑</button></form></td><?php endif; ?>
+      <?php if($isAdmin && ($en['source'] ?? '')==='leave_auto'): /* follows attendance — deleting it would only bring it back */ ?><td><a class="iact" style="text-decoration:none" title="Automatic cut — change the attendance to change it" href="lunch_management.php?m=<?= e($m) ?>&emp=<?= (int)$en['employee_id'] ?>">✏️</a></td><?php elseif($isAdmin): ?><td><form method="post" style="display:inline" onsubmit="return confirm('Delete this entry?')"><input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="del"><input type="hidden" name="id" value="<?= (int)$en['id'] ?>"><input type="hidden" name="m" value="<?= e($m) ?>"><button class="rowdel">🗑</button></form></td><?php endif; ?>
     </tr>
   <?php endforeach; if(!$entries) echo '<tr><td colspan="6"><div class="empty">No entries this month.</div></td></tr>'; ?>
   </tbody></table></div>
@@ -465,10 +484,11 @@ $stPill=fn($s)=>['Paid'=>'p-green','Partial'=>'p-yellow','Pending'=>'p-red'][$s]
   <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="add">
   <input type="hidden" name="back_emp" value="<?= $empFilter ?>">
   <div class="modal-body">
-    <div><label>Employee *</label><select name="employee_id" id="sal_emp" required><option value="">—</option>
-      <?php foreach($allEmps as $ae): ?><option value="<?= (int)$ae['id'] ?>"><?= e($ae['name']) ?></option><?php endforeach; ?></select></div>
-    <div><label>Type</label><select name="type" id="sal_type"><?php foreach($TYPES as $k=>$l): if($k==='lunch') continue; ?><option value="<?= $k ?>"><?= e($l) ?></option><?php endforeach; ?></select></div>
-    <div><label>Salary Month (BS)</label>
+    <div><label>Employee *</label><select name="employee_id" id="sal_emp" required onchange="salType()"><option value="">—</option>
+      <?php foreach($allEmps as $ae): ?><option value="<?= (int)$ae['id'] ?>" data-half="<?= round((float)($leaveInfo[(int)$ae['id']]['base'] ?? 0)/max(1,lunch_month_days_setting())/2,2) ?>"><?= e($ae['name']) ?></option><?php endforeach; ?></select></div>
+    <div><label>Type</label><select name="type" id="sal_type" onchange="salType()"><?php foreach($TYPES as $k=>$l): if($k==='lunch') continue; ?><option value="<?= $k ?>"><?= e($l) ?></option><?php endforeach; ?><option value="halfday">🌓 Half Day (cut half day salary)</option></select></div>
+    <div class="full" id="sal_half" hidden style="background:var(--amber-bg,#fef3c7);border-radius:10px;padding:10px 14px;font-size:13px"></div>
+    <div class="sal-money"><label>Salary Month (BS)</label>
       <div style="display:flex;gap:6px">
         <select name="ym_month" id="sal_ym_month" style="flex:1">
           <?php foreach(bs_months_np() as $i=>$mn): ?><option value="<?= $i+1 ?>"<?= ($i+1)===$bsM?' selected':'' ?>><?= e($mn) ?></option><?php endforeach; ?>
@@ -476,8 +496,8 @@ $stPill=fn($s)=>['Paid'=>'p-green','Partial'=>'p-yellow','Pending'=>'p-red'][$s]
         <input type="number" name="ym_year" id="sal_ym_year" value="<?= $bsY ?>" min="2000" max="2090" style="width:90px">
       </div>
     </div>
-    <div><label>Amount (Rs.) *</label><input type="number" step="any" min="1" name="amount" id="sal_amount" required></div>
-    <div><label>Account (Bank page) — leave "not linked" for advances/deductions you track only here</label>
+    <div class="sal-money"><label>Amount (Rs.) *</label><input type="number" step="any" min="1" name="amount" id="sal_amount" required></div>
+    <div class="sal-money"><label>Account (Bank page) — leave "not linked" for advances/deductions you track only here</label>
       <select name="account_id">
         <option value="0">⏳ — not linked —</option>
         <?php foreach($linkAccounts as $A): ?>
@@ -539,9 +559,20 @@ function salBs(){
   document.getElementById('sal_bs').textContent=BS_LABELS[d]||'';
   var ym=BS_YM[d]; if(ym){var p=ym.split('-');document.getElementById('sal_ym_month').value=parseInt(p[1],10);document.getElementById('sal_ym_year').value=parseInt(p[0],10);}
 }
+/* Half Day needs only a person and a date — the amount is worked out from their salary */
+function salType(){
+  var half=document.getElementById('sal_type').value==='halfday', box=document.getElementById('sal_half');
+  document.querySelectorAll('#salModal .sal-money').forEach(function(d){ d.style.display=half?'none':''; });
+  document.getElementById('sal_amount').disabled=half;
+  box.hidden=!half; if(!half) return;
+  var s=document.getElementById('sal_emp'), o=s.options[s.selectedIndex], cut=o&&o.value?parseFloat(o.getAttribute('data-half'))||0:null;
+  box.textContent = <?= json_encode(half_day_mode()) ?>==='leave'
+    ? 'Counts as ½ leave. Salary is cut only after the free leave days are used.'
+    : (cut===null ? 'Pick an employee to see the cut.' : '✂️ Rs. '+cut.toLocaleString('en-IN')+' will be cut (salary ÷ <?= (int)lunch_month_days_setting() ?> ÷ 2). The day is marked Half Day in Lunch Management.');
+}
 function openSal(eid){
   if(eid)document.getElementById('sal_emp').value=eid;
-  document.getElementById('sal_type').value='payment';
+  document.getElementById('sal_type').value='payment'; salType();
   document.getElementById('salModal').classList.add('open');document.body.classList.add('modal-open');
 }
 function closeSal(){document.getElementById('salModal').classList.remove('open');document.body.classList.remove('modal-open');}

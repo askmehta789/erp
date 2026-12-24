@@ -92,6 +92,7 @@ $groups = [
   ],
   'Lunch Management' => [
     'lunch_leave_days'  => ['Free Leave Days / month (extra leave is cut from salary)','number'],
+    'half_day_mode'     => ['Half day (deduct = always cut half a day\'s salary, leave = use ½ free leave first)','select',['deduct','leave']],
     'lunch_month_days'  => ['Standard Month Days','number'],
     'lunch_pay_unused'  => ['Pay unused Rs.150 when no lunch is ordered','select',['yes','no']],
     'lunch_over_allowance' => ['When lunch exceeds the allowance','select',['review','deduct','ignore']],

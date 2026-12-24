@@ -283,6 +283,12 @@ handle_crud('products');
 $PAGE_TITLE='Products & Stock';
 
 $products = rows("SELECT * FROM products ORDER BY name");
+/* default order: by SKU, numbers in natural order (LT-2 before LT-10); no SKU → last, by name */
+usort($products, function($a,$b){
+  $x=trim((string)$a['sku']); $y=trim((string)$b['sku']);
+  if (($x==='') !== ($y==='')) return $x==='' ? 1 : -1;
+  return strnatcasecmp($x,$y) ?: strnatcasecmp((string)$a['name'],(string)$b['name']);
+});
 /* batches_migrate() only backfills an opening batch — it never mutates products
    itself — so re-reading $products afterward was always a no-op. Also, running
    it for every product on every page load only matters once per product ever;
@@ -736,6 +742,7 @@ $kpis = array_merge($kpis, [
 
 <div class="pd3-toolbar">🔍 <input id="pd3Search" placeholder="Search products…">
   <select id="pd3Sort" title="Sort products">
+    <option value="sku-asc">Sort: SKU</option>
     <option value="name-asc">Sort: Name A–Z</option>
     <option value="profit-desc">Sort: Profit (high→low)</option>
     <option value="sold-desc">Sort: Units sold</option>
@@ -771,7 +778,7 @@ $kpis = array_merge($kpis, [
 </form>
 
 <div class="pd3-grid" id="pd3Grid">
-<?php foreach($products as $p): $a=$agg[$p['id']]??['sold'=>0,'rev'=>0,'profit'=>0,'orders'=>0,'returned'=>0];
+<?php foreach($products as $skuPos=>$p): $a=$agg[$p['id']]??['sold'=>0,'rev'=>0,'profit'=>0,'orders'=>0,'returned'=>0];
   $sp=$stockPos($p); $st=$sp['hand'];
   $stopped=!empty($p['no_restock']);
   $gone=$stopped && $sp['hand']+$sp['out']+$sp['hh']+$sp['dx']<=0;   /* finished for good → only under "Not restocking" or in search */
@@ -812,7 +819,7 @@ $kpis = array_merge($kpis, [
   $hueSeed = crc32($p['name']) % 5;
   $hueBg = [['#93c5fd','#0369a1'],['#c7d2fe','#4338ca'],['#fde68a','#d97706'],['#a7f3d0','#0d9488'],['#fbcfe8','#be185d']][$hueSeed];
 ?>
-<div class="pd3-card <?= $cardCls ?>"<?= $gone?' style="display:none"':'' ?> data-stopped="<?= $stopped?'1':'0' ?>" data-gone="<?= $gone?'1':'0' ?>" data-name="<?= e(mb_strtolower($p['name'].' '.$p['sku'])) ?>" data-dispname="<?= e($p['name']) ?>" data-sku="<?= e($p['sku']) ?>" data-category="<?= e($p['category']) ?>" data-stock="<?= $stockFilter ?>" data-profit="<?= $profitFilter ?>" data-dead="<?= $deadStock?'1':'0' ?>" data-aging="<?= $agingFlag?'1':'0' ?>" data-onhand="<?= (int)$st ?>" data-courier="<?= (int)$sp['out'] ?>" data-hh="<?= (int)$sp['hh'] ?>" data-dx="<?= (int)$sp['dx'] ?>" data-reserved="<?= (int)$sp['res'] ?>" data-value="<?= round($stockValue,2) ?>" data-sold="<?= (int)$a['sold'] ?>" data-profitval="<?= round($prof,2) ?>" data-roas="<?= $roas!==null?$roas:'' ?>" data-age="<?= $ageDays ?>" data-cover="<?= $coverDays ?>" data-retrate="<?= $retRate ?>" data-highrto="<?= $highRto?'1':'0' ?>">
+<div class="pd3-card <?= $cardCls ?>"<?= $gone?' style="display:none"':'' ?> data-skupos="<?= (int)$skuPos ?>" data-stopped="<?= $stopped?'1':'0' ?>" data-gone="<?= $gone?'1':'0' ?>" data-name="<?= e(mb_strtolower($p['name'].' '.$p['sku'])) ?>" data-dispname="<?= e($p['name']) ?>" data-sku="<?= e($p['sku']) ?>" data-category="<?= e($p['category']) ?>" data-stock="<?= $stockFilter ?>" data-profit="<?= $profitFilter ?>" data-dead="<?= $deadStock?'1':'0' ?>" data-aging="<?= $agingFlag?'1':'0' ?>" data-onhand="<?= (int)$st ?>" data-courier="<?= (int)$sp['out'] ?>" data-hh="<?= (int)$sp['hh'] ?>" data-dx="<?= (int)$sp['dx'] ?>" data-reserved="<?= (int)$sp['res'] ?>" data-value="<?= round($stockValue,2) ?>" data-sold="<?= (int)$a['sold'] ?>" data-profitval="<?= round($prof,2) ?>" data-roas="<?= $roas!==null?$roas:'' ?>" data-age="<?= $ageDays ?>" data-cover="<?= $coverDays ?>" data-retrate="<?= $retRate ?>" data-highrto="<?= $highRto?'1':'0' ?>">
   <input type="checkbox" class="pd3-chk pd3-sel" value="<?= (int)$p['id'] ?>">
   <div class="pd3-imgband<?= $p['image']?' has-photo':'' ?>" style="<?= $p['image']?'':'background:linear-gradient(135deg,'.$hueBg[0].','.$hueBg[1].')' ?>">
     <?php if($p['image']): ?><img src="<?= e(img_thumb($p['image'], 320)) ?>" alt="<?= e($p['name']) ?>" loading="lazy" decoding="async" width="320" height="130">
@@ -1012,6 +1019,7 @@ function pd3ApplyFilters(){
 /* ---- sort (reorders the DOM nodes only — independent of the display:none
    filtering above, so the two compose without fighting each other) ---- */
 var PD3_SORT_MAP = {
+  'sku-asc':     {attr:'data-skupos',    num:true,  dir:1},   /* position in the server's SKU order */
   'name-asc':    {attr:'data-name',      num:false, dir:1},
   'profit-desc': {attr:'data-profitval', num:true,  dir:-1},
   'sold-desc':   {attr:'data-sold',      num:true,  dir:-1},
@@ -1021,7 +1029,7 @@ var PD3_SORT_MAP = {
   'value-desc':  {attr:'data-value',     num:true,  dir:-1}
 };
 function pd3ApplySort(){
-  var k = PD3_SORT_MAP[document.getElementById('pd3Sort').value] || PD3_SORT_MAP['name-asc'];
+  var k = PD3_SORT_MAP[document.getElementById('pd3Sort').value] || PD3_SORT_MAP['sku-asc'];
   var grid = document.getElementById('pd3Grid');
   var cards = Array.prototype.slice.call(grid.querySelectorAll('.pd3-card'));
   cards.sort(function(a,b){

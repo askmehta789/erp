@@ -712,7 +712,7 @@ function ensure_lunch_system() {
   try { q("ALTER TABLE salary_entries ADD COLUMN IF NOT EXISTS source VARCHAR(20) NULL"); } catch (Exception $e) {}
   try { q("ALTER TABLE employees ADD COLUMN IF NOT EXISTS is_company TINYINT(1) NOT NULL DEFAULT 0"); } catch (Exception $e) {}
   /* seed defaults once so the settings table (not scattered PHP fallbacks) stays the one source of truth */
-  foreach (['lunch_leave_days'=>'4','lunch_month_days'=>'30','lunch_pay_unused'=>'yes','lunch_over_allowance'=>'review','half_day_mode'=>'deduct'] as $k=>$v) {
+  foreach (['lunch_leave_days'=>'4','lunch_month_days'=>'30','lunch_pay_unused'=>'yes','lunch_over_allowance'=>'review','half_day_mode'=>'deduct','salary_tds_percent'=>'1'] as $k=>$v) {
     try { q("INSERT IGNORE INTO settings(skey,svalue) VALUES(?,?)", [$k,$v]); } catch (Exception $e) {}
   }
 }
@@ -815,6 +815,9 @@ function lunch_sync_salary_entry($employeeId, $ym) {
   leave_sync_salary_entry($employeeId, $ym);
   return $amount;
 }
+
+/* TDS withheld from the final salary, shown on the salary PDF (Settings → Salary) */
+function salary_tds_percent() { $v=trim((string)setting('salary_tds_percent','1')); return $v==='' ? 1.0 : max(0,min(100,(float)$v)); }   /* blank = 1%, 0 = none */
 
 /* ===== Leave deduction =====
    Each staff member gets lunch_leave_days_setting() (default 4) paid leave days per

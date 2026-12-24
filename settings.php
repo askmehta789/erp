@@ -90,6 +90,9 @@ $groups = [
     'product_categories' => ['Product Categories','text'],
     'expense_categories' => ['Expense Categories','text'],
   ],
+  'Salary' => [
+    'salary_tds_percent' => ['TDS % cut from final salary (salary PDF; 0 = no TDS)','number'],
+  ],
   'Lunch Management' => [
     'lunch_leave_days'  => ['Free Leave Days / month (extra leave is cut from salary)','number'],
     'half_day_mode'     => ['Half day (deduct = always cut half a day\'s salary, leave = use ½ free leave first)','select',['deduct','leave']],

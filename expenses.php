@@ -301,7 +301,7 @@ if($orphanSalaryExp): $oldSalaryAmt=array_sum(array_column($orphanSalaryExp,'amo
     <div class="ai-card" style="--c:<?= $col ?>">
       <div class="ai-ch"><i><?= e(mb_strtoupper(mb_substr($t,0,1))) ?></i><div><b><?= e($t) ?></b><small><?= $paidThis ? 'Paid this month' : 'Not paid this month' ?></small></div>
         <span class="ai-pill <?= $paidThis?'ok':'wait' ?>"><?= $paidThis?'✓ Paid':'Due' ?></span></div>
-      <div class="ai-big">$<?= rtrim(rtrim(number_format($v['last_usd'],2),'0'),'.') ?><small>/ last payment</small></div>
+      <div class="ai-big">$<?= preg_replace('/\.00$/','',number_format($v['last_usd'],2)) ?><small>/ last payment</small></div>
       <div class="ai-meta">
         <span>Last paid<b><?= $v['last_date']?date('d M Y',strtotime($v['last_date'])):'—' ?></b></span>
         <span>Vendor<b><?= $v['vendor'] ? '<a href="payees.php?id='.(int)$v['vendor'].'">'.e($aiPN[$v['vendor']] ?? '#'.$v['vendor']).'</a>' : 'Direct' ?></b></span>
@@ -556,17 +556,24 @@ function ax_ico($p){ return '<svg viewBox="0 0 24 24" width="16" height="16" fil
 .ai-f select{width:100%;height:44px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--ink);font-size:13.5px}
 .ai-note{margin-top:12px;font-size:12.5px;color:var(--muted)} .ai-note:empty{display:none}
 @media(max-width:640px){.ai-row{grid-template-columns:1fr}}
-.ai-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
-.ai-card{border:1px solid var(--border);border-top:3px solid var(--c);border-radius:12px;padding:14px}
-.ai-ch{display:flex;align-items:center;gap:10px}
-.ai-ch i{width:34px;height:34px;border-radius:10px;background:var(--c);color:#fff;font-style:normal;font-weight:800;display:flex;align-items:center;justify-content:center}
-.ai-ch b{display:block;font-size:14px} .ai-ch small{font-size:11.5px;color:var(--muted)}
-.ai-pill{margin-left:auto;font-size:11px;font-weight:800;padding:3px 9px;border-radius:99px}
+.ai-panel .panel-body{padding:20px}
+.ai-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
+.ai-card{container-type:inline-size;min-width:0;border:1px solid var(--border);border-top:3px solid var(--c);border-radius:14px;padding:18px 20px;background:var(--surface)}
+.ai-ch{display:flex;align-items:center;gap:12px} .ai-ch>div{min-width:0}
+.ai-ch i{flex:none;width:38px;height:38px;border-radius:11px;background:var(--c);color:#fff;font-style:normal;font-weight:800;display:flex;align-items:center;justify-content:center}
+.ai-ch b{display:block;font-size:14.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .ai-ch small{font-size:12px;color:var(--muted)}
+.ai-pill{flex:none;margin-left:auto;font-size:11px;font-weight:800;padding:4px 11px;border-radius:99px}
 .ai-pill.ok{background:var(--green-bg);color:var(--green)} .ai-pill.wait{background:var(--amber-bg);color:var(--amber)}
-.ai-big{font-size:24px;font-weight:900;margin:12px 0 10px} .ai-big small{font-size:12px;font-weight:500;color:var(--muted);margin-left:6px}
-.ai-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:11px;color:var(--muted)}
-.ai-meta b{display:block;font-size:12.5px;color:var(--ink);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-big{font-size:26px;line-height:1.2;font-weight:900;margin:16px 0 14px} .ai-big small{font-size:12px;font-weight:500;color:var(--muted);margin-left:7px}
+/* narrow card: one detail per line, name on the left, value on the right */
+.ai-meta{display:grid;gap:9px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)}
+.ai-meta>span{display:flex;justify-content:space-between;gap:16px;min-width:0}
+.ai-meta b{min-width:0;font-size:12.5px;color:var(--ink);text-align:right;overflow-wrap:anywhere}
 .ai-meta a{color:var(--brand);text-decoration:none}
+/* wide card: the three details side by side */
+@container (min-width:430px){
+  .ai-meta{grid-template-columns:auto minmax(0,1fr) auto;gap:28px} .ai-meta>span{display:block} .ai-meta b{display:block;margin-top:3px;font-size:13px;text-align:left}
+}
 .ax-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 20px 4px}
 .ax-title{display:flex;align-items:center;gap:12px}
 .ax-badge{width:38px;height:38px;border-radius:11px;background:rgba(99,102,241,.1);color:var(--brand);border:1px solid rgba(99,102,241,.2);display:flex;align-items:center;justify-content:center;flex:none}

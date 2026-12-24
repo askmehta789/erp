@@ -239,9 +239,9 @@ document.getElementById('assignForm').addEventListener('submit', function(e){
 <div class="vp-card">
   <h3>⚡ Vendor Payment Auto-Bill</h3>
   <?php if($linkedPayee): ?>
-  <p class="muted" style="font-size:11.5px;margin-bottom:10px">Every purchase from <b><?= e($vendor['name']) ?></b> auto-bills as a <b>due</b> to payee <b><?= e($linkedPayee['name']) ?></b> — no need to re-enter it on the Ads & Vendors page. Remaining there: <b style="color:<?= $linkedPayeeRem>0.5?'var(--amber)':'var(--green)' ?>"><?= money(max(0,$linkedPayeeRem)) ?></b> · <a href="payees.php?id=<?= (int)$linkedPayee['id'] ?>">📜 View ledger / record payment →</a></p>
+  <p class="muted" style="font-size:11.5px;margin-bottom:10px">Every purchase from <b><?= e($vendor['name']) ?></b> auto-bills as a <b>due</b> to payee <b><?= e($linkedPayee['name']) ?></b> — no need to re-enter it on the Vendor Payment page. Remaining there: <b style="color:<?= $linkedPayeeRem>0.5?'var(--amber)':'var(--green)' ?>"><?= money(max(0,$linkedPayeeRem)) ?></b> · <a href="payees.php?id=<?= (int)$linkedPayee['id'] ?>">📜 View ledger / record payment →</a></p>
   <?php else: ?>
-  <p class="muted" style="font-size:11.5px;margin-bottom:10px">Not linked yet — purchases from <b><?= e($vendor['name']) ?></b> are tracked here but won't show up as a due on the Ads & Vendors page until you link a payee.</p>
+  <p class="muted" style="font-size:11.5px;margin-bottom:10px">Not linked yet — purchases from <b><?= e($vendor['name']) ?></b> are tracked here but won't show up as a due on the Vendor Payment page until you link a payee.</p>
   <?php endif; ?>
   <form method="post" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="link_payee"><input type="hidden" name="supplier_id" value="<?= (int)$vid ?>">
@@ -250,7 +250,7 @@ document.getElementById('assignForm').addEventListener('submit', function(e){
       <?php foreach($allPayees as $p): ?><option value="<?= (int)$p['id'] ?>" <?= ($linkedPayee && (int)$linkedPayee['id']===(int)$p['id'])?'selected':'' ?>><?= e($p['name']) ?></option><?php endforeach; ?>
     </select>
     <button class="btn btn-sm btn-primary">💾 Save Link</button>
-    <?php if(!$allPayees): ?><span class="muted" style="font-size:11.5px">No payees yet — <a href="payees.php">add one on Ads & Vendors →</a></span><?php endif; ?>
+    <?php if(!$allPayees): ?><span class="muted" style="font-size:11.5px">No payees yet — <a href="payees.php">add one on Vendor Payment →</a></span><?php endif; ?>
   </form>
 </div>
 

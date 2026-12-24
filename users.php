@@ -85,7 +85,7 @@ function all_access_pages() {
     'daraz.php'=>['📊','Daraz Dashboard','Daraz'], 'daraz_sales.php'=>['🧾','Daraz Sales','Daraz'],
     'daraz_analytics.php'=>['📈','Daraz Analytics','Daraz'], 'pickndrop.php'=>['🟢','Pick & Drop','Delivery'],
     'couriers.php'=>['🚚','All Couriers','Delivery'],
-    'cod.php'=>['💵','COD Ledger','Money'], 'banks.php'=>['🏛','Bank Accounts','Money'], 'payees.php'=>['📣','Ads & Vendors','Money'],
+    'cod.php'=>['💵','COD Ledger','Money'], 'banks.php'=>['🏛','Bank Accounts','Money'], 'payees.php'=>['🤝','Vendor Payment','Money'],
     'money_dashboard.php'=>['💰','Money Dashboard','Money'], 'analytics.php'=>['📈','Analytics','Money'],
     'analytics_report.php'=>['📋','Daily & Monthly Report','Money'], 'analytics_returns.php'=>['↩️','Returns & Cancellations','Money'],
     'analytics_exchanges.php'=>['🔁','Exchanges','Money'],

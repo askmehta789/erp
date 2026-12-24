@@ -97,7 +97,7 @@ function nav_items_raw() {
       ['expenses.php','💸','Expenses'],
     ]],
     /* vendors & ad agencies have their own place in the menu (statements, dues, payments) */
-    ['payees.php','📣','Ads & Vendors'],
+    ['payees.php','🤝','Vendor Payment'],
     ['grp','analytics','📈','Analytics', [
       ['analytics.php','📈','Overview'],
       ['analytics_report.php','📋','Daily & Monthly Report'],

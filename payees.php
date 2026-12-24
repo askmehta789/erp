@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__.'/functions.php'; require_login(); require_page_access();
-$PAGE_TITLE='Ads & Vendors';
+$PAGE_TITLE='Vendor Payment';
 $u = current_user();
 $isAdmin = role_rank($u['role'] ?? '') >= 3;
 
@@ -369,7 +369,7 @@ if ($vp) {
 require __DIR__.'/includes/header.php';
 ?>
 <div class="page-head">
-  <div><h1>📣 Ads & Vendors</h1><p>ads spend, vendor dues, payments — who you pay and what's left</p></div>
+  <div><h1>🤝 Vendor Payment</h1><p>ads spend, vendor dues, payments — who you pay and what's left</p></div>
   <div style="display:flex;gap:9px;flex-wrap:wrap">
     <button class="btn" onclick="document.getElementById('npBg').classList.add('open');document.body.classList.add('modal-open')">👤 New Payee</button>
     <button class="btn btn-primary" onclick="openEntry('paid')">💸 Record Payment</button>

@@ -5,7 +5,7 @@
    • goods are entered in INR (with a rate) or NPR, per shipment
    • transport + import costs are spread over the products BY VALUE, so each
      piece's cost (the FIFO batch unit_cost) is its true landed cost
-   • every party gets its own due on Ads & Vendors:
+   • every party gets its own due on Vendor Payment:
        vendor      → goods only (via the supplier's linked payee, ref_batch_id)
        each charge → its own payee (ref_import_charge_id), or "paid directly"
    Charges can be added later (a customs bill that arrives after the goods):
@@ -166,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       if ($cur==='INR') set_setting('inr_rate',$fx);
       db()->commit();
       log_activity("Saved import shipment #$id",'Stock');
-      flash('Shipment saved — stock added at the landed cost, and the dues are on Ads & Vendors.');
+      flash('Shipment saved — stock added at the landed cost, and the dues are on Vendor Payment.');
       header('Location: imports.php#imp-'.$id); exit;
     } catch (Exception $ex) {
       if (db()->inTransaction()) db()->rollBack();
@@ -205,7 +205,7 @@ require __DIR__.'/includes/header.php';
 <div class="page-head">
   <div><h1>🚢 Import Shipments</h1><p>buy from India — goods, transport and import costs paid to different people, spread into each product's true cost</p></div>
   <div style="display:flex;gap:9px;flex-wrap:wrap">
-    <a class="btn" href="payees.php">💸 Pay bills (Ads &amp; Vendors)</a>
+    <a class="btn" href="payees.php">💸 Pay bills (Vendor Payment)</a>
     <?php if($isEdit && !$showForm): ?><a class="btn btn-primary" href="imports.php?new=1">＋ New Shipment</a><?php endif; ?>
   </div>
 </div>

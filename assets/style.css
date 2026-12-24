@@ -1518,3 +1518,7 @@ body.modal-open .bottomnav{backdrop-filter:none!important;-webkit-backdrop-filte
   .modal{background:var(--surface)!important}
 }
 @media (prefers-reduced-motion:reduce){.modal-bg.open .modal{animation:none}}
+
+/* a note sitting directly in a panel (under a table) lines up with the panel heading */
+.panel>p.muted{padding:4px 20px 18px;margin-bottom:0}
+@media (max-width:560px){.panel>p.muted{padding:4px 14px 16px}}

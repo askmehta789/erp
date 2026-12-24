@@ -258,15 +258,15 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
       <?php if($d!==$lmToday): ?><a class="lm-today" href="<?= e($dayUrl($lmToday)) ?>">Today</a><?php endif; ?>
     </div>
     <style>
-      .lm-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-      .lm-step{display:inline-flex;align-items:center;height:46px;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
-      .lm-step>a{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;color:var(--ink);font-size:22px;line-height:1;text-decoration:none;transition:background .15s,color .15s}
+      .lm-nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+      .lm-step{display:inline-flex;align-items:center;height:56px;padding:6px;gap:4px;border:1px solid var(--border);border-radius:16px;background:var(--surface)}
+      .lm-step>a{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:11px;color:var(--ink);font-size:22px;line-height:1;text-decoration:none;transition:background .15s,color .15s}
       .lm-step>a:hover{background:var(--brand);color:#fff}
-      .lm-lbl{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 10px;min-width:92px;border:0;background:none;color:var(--ink);font:inherit;line-height:1.25;white-space:nowrap}
+      .lm-lbl{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 16px;min-width:112px;border:0;background:none;color:var(--ink);font:inherit;line-height:1.25;white-space:nowrap}
       .lm-lbl small{font-size:10.5px;font-weight:700;color:var(--muted)} .lm-lbl b{font-size:13.5px;font-weight:800} .lm-lbl i{font-style:normal;font-size:11px}
-      .lm-day .lm-lbl{min-width:166px;height:36px;border-radius:10px;cursor:pointer} .lm-day .lm-lbl:hover{background:var(--surface-2)}
+      .lm-day .lm-lbl{min-width:196px;height:42px;border-radius:10px;cursor:pointer} .lm-day .lm-lbl:hover{background:var(--surface-2)}
       .lm-day input{position:absolute;left:50%;bottom:0;width:1px;height:1px;opacity:0;padding:0;border:0;min-height:0;pointer-events:none}
-      .lm-today{padding:0 14px;height:36px;display:inline-flex;align-items:center;border-radius:99px;background:rgba(99,102,241,.12);color:var(--brand);font-size:12.5px;font-weight:800;text-decoration:none}
+      .lm-today{padding:0 20px;height:42px;display:inline-flex;align-items:center;border-radius:99px;background:rgba(99,102,241,.12);color:var(--brand);font-size:12.5px;font-weight:800;text-decoration:none}
       @media(max-width:560px){.lm-nav,.lm-step{width:100%}.lm-lbl{flex:1}.lm-today{width:100%;justify-content:center}}
     </style>
     <script>function lmPickDay(){var i=document.getElementById('lm_day');try{i.showPicker();}catch(e){i.focus();i.click();}}</script>
@@ -287,13 +287,13 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
 <?php if($tDeducted>0): ?><div class="flash" style="background:var(--red-bg,#fee2e2);color:var(--red)">🧾 <b><?= $tDeducted ?></b> entr<?= $tDeducted>1?'ies':'y' ?> this month exceeded the daily allowance — the excess was auto-deducted from salary.</div><?php endif; ?>
 
 <style>
-.cal-tbl{border-collapse:separate;border-spacing:2px}
+.cal-tbl{border-collapse:separate;border-spacing:2px;width:100%}
 .cal-tbl th,.cal-tbl td{padding:0;text-align:center;font-size:10.5px}
-.cal-tbl th{font-weight:800;color:var(--muted);padding:2px 0;min-width:24px}
+.cal-tbl th{font-weight:800;color:var(--muted);padding:2px 0;min-width:21px}
 .cal-tbl td.cal-name{text-align:left;padding:2px 10px 2px 2px;font-weight:700;white-space:nowrap;position:sticky;left:0;background:var(--surface);z-index:1}
 .cal-today{background:rgba(99,102,241,.12);border-radius:4px}
 .cal-tbl th.cal-sel{background:var(--brand);color:#fff;border-radius:6px}
-.cal-cell a{display:block;text-decoration:none;border-radius:4px;padding:4px 0;font-weight:800;min-width:22px}
+.cal-cell a{display:block;text-decoration:none;border-radius:4px;padding:4px 0;font-weight:800;min-width:20px}
 .cal-ok a{background:var(--green-bg);color:var(--green)}
 .cal-noorder a{background:var(--surface-2);color:var(--muted)}
 .cal-review a{background:var(--amber-bg,#fef3c7);color:var(--amber)}
@@ -303,11 +303,19 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
 .cal-wfh a{background:var(--blue-bg,#dbeafe);color:var(--blue,#3b82f6)}
 .cal-holiday a{background:var(--purple-bg,#ede9fe);color:var(--purple,#7c3aed)}
 .cal-blank a{color:var(--muted-2);opacity:.35}
+/* breathing room: nothing inside a panel touches its edge */
+#bulkTbl th,#bulkTbl td{text-align:left!important;padding:12px 10px} #bulkTbl th:first-child,#bulkTbl td:first-child{padding-left:20px} #bulkTbl th:last-child,#bulkTbl td:last-child{padding-right:20px}
+.lm-cal{padding:6px 20px 4px}
+.lm-legend{display:flex;flex-wrap:wrap;gap:10px 18px;margin:0;padding:12px 20px 20px;font-size:12px}
+.lm-legend>span{display:inline-flex;align-items:center;gap:7px} .lm-legend .cal-cell{width:24px;text-align:center;font-size:10.5px}
+.lm-bulk{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:18px 20px 6px} .lm-bulk .lm-gap{margin-left:12px}
+.lm-save{padding:12px 20px 20px} .lm-foot{margin:0;padding:12px 20px 18px;font-size:11.5px}
+@media(max-width:560px){.lm-cal{padding:6px 14px 4px}.lm-legend{padding:12px 14px 16px}.lm-bulk{padding:16px 14px 4px}.lm-bulk .lm-gap{margin-left:0}.lm-save{padding:12px 14px 16px}.lm-save .btn{width:100%;justify-content:center}.lm-foot{padding:12px 14px 16px}}
 </style>
 <div class="panel" style="margin-top:16px">
   <div class="panel-head"><h2>🗓 Monthly Calendar — <?= e(bs_ym_label($m)) ?></h2>
     <span class="muted" style="font-size:12px">click any day to edit that entry (or add one if it's blank)</span></div>
-  <div class="table-wrap" style="overflow-x:auto">
+  <div class="table-wrap lm-cal" style="overflow-x:auto">
     <table class="cal-tbl"><thead><tr>
       <th class="cal-name">Employee</th>
       <?php foreach($calDays as $cd): $isToday=$cd['ad']===$calToday; ?>
@@ -340,7 +348,17 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
     <?php endforeach; if(!$scopeEmps): ?><tr><td colspan="<?= count($calDays)+1 ?>"><div class="empty">No staff yet.</div></td></tr><?php endif; ?>
     </tbody></table>
   </div>
-  <p class="muted" style="font-size:11px;margin-top:8px"><span class="cal-cell cal-ok" style="display:inline-block;width:18px"><a style="pointer-events:none">P</a></span> present + lunch ordered &nbsp; <span class="cal-cell cal-noorder" style="display:inline-block;width:18px"><a style="pointer-events:none">P</a></span> present, no lunch &nbsp; <span class="cal-cell cal-review" style="display:inline-block;width:18px"><a style="pointer-events:none">P</a></span> over allowance, needs review &nbsp; <span class="cal-cell cal-deduct" style="display:inline-block;width:18px"><a style="pointer-events:none">P</a></span> over allowance, auto-deducted &nbsp; <span class="cal-cell cal-wfh" style="display:inline-block;width:18px"><a style="pointer-events:none">W</a></span> work from home &nbsp; <span class="cal-cell cal-half" style="display:inline-block;width:18px"><a style="pointer-events:none">½</a></span> half day &nbsp; <span class="cal-cell cal-leave" style="display:inline-block;width:18px"><a style="pointer-events:none">L</a></span> leave &nbsp; <span class="cal-cell cal-holiday" style="display:inline-block;width:18px"><a style="pointer-events:none">H</a></span> holiday &nbsp; <b>·</b> nothing logged yet</p>
+  <div class="muted lm-legend">
+    <span><span class="cal-cell cal-ok"><a style="pointer-events:none">P</a></span>present + lunch</span>
+    <span><span class="cal-cell cal-noorder"><a style="pointer-events:none">P</a></span>present, no lunch</span>
+    <span><span class="cal-cell cal-review"><a style="pointer-events:none">P</a></span>over allowance, needs review</span>
+    <span><span class="cal-cell cal-deduct"><a style="pointer-events:none">P</a></span>over allowance, auto-deducted</span>
+    <span><span class="cal-cell cal-half"><a style="pointer-events:none">½</a></span>half day</span>
+    <span><span class="cal-cell cal-wfh"><a style="pointer-events:none">W</a></span>work from home</span>
+    <span><span class="cal-cell cal-leave"><a style="pointer-events:none">L</a></span>leave</span>
+    <span><span class="cal-cell cal-holiday"><a style="pointer-events:none">H</a></span>holiday</span>
+    <span><span class="cal-cell cal-blank"><a style="pointer-events:none">·</a></span>not logged yet</span>
+  </div>
 </div>
 
 <div class="panel" style="margin-top:16px" id="quickDaily">
@@ -376,16 +394,16 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
       </tr>
     <?php endforeach; if(!$dayStaff): ?><tr><td colspan="5"><div class="empty">No staff yet.</div></td></tr><?php endif; ?>
     </tbody></table></div>
-    <div style="padding:14px 0 4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <div class="lm-bulk">
       <span class="muted" style="font-size:12px">Set everyone to:</span>
       <button type="button" class="btn btn-sm" onclick="bulkSetAll('present')">Present</button>
       <button type="button" class="btn btn-sm" onclick="bulkSetAll('holiday')">🎉 Holiday</button>
       <button type="button" class="btn btn-sm" onclick="bulkSetAll('wfh')">🏠 WFH</button>
-      <span class="muted" style="font-size:12px;margin-left:10px">Lunch:</span>
+      <span class="muted lm-gap" style="font-size:12px">Lunch:</span>
       <button type="button" class="btn btn-sm" onclick="bulkLunchAll('1')" title="Everyone present ordered lunch">🍱 Lunch for all</button>
       <button type="button" class="btn btn-sm" onclick="bulkLunchAll('0')" title="Nobody present ordered lunch today">🚫 No lunch for all</button>
     </div>
-    <div style="padding:8px 0 4px"><button class="btn btn-primary">💾 Save All (<?= count($dayStaff) ?> staff)</button></div>
+    <div class="lm-save"><button class="btn btn-primary">💾 Save All (<?= count($dayStaff) ?> staff)</button></div>
   </form>
 </div>
 
@@ -473,7 +491,7 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
     </tr>
   <?php endforeach; if(!$summaryRows) echo '<tr><td colspan="12"><div class="empty">No staff yet.</div></td></tr>'; ?>
   </tbody></table></div>
-  <p class="muted" style="font-size:11.5px;margin-top:8px">Final Salary = Basic Salary + Bonus + Lunch Salary Adjustment − Deduction (matches Payable on the <a href="salary.php?m=<?= e($m) ?>">Staff Salary</a> page).</p>
+  <p class="muted lm-foot">Final Salary = Basic Salary + Bonus + Lunch Salary Adjustment − Deduction (matches Payable on the <a href="salary.php?m=<?= e($m) ?>">Staff Salary</a> page).</p>
 </div>
 
 <?php if($isAdmin): ?>

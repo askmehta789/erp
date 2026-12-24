@@ -247,14 +247,9 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
         <span class="lm-lbl"><small>Month</small><b><?= e(bs_ym_label($m)) ?></b></span>
         <a href="<?= e($monUrl(1)) ?>" title="Next Nepali month" aria-label="Next month">›</a>
       </div>
-      <div class="lm-step lm-day">
-        <a href="<?= e($dayUrl(date('Y-m-d',strtotime('-1 day',$dTs)))) ?>" title="Previous day" aria-label="Previous day">‹</a>
-        <button type="button" class="lm-lbl" onclick="lmPickDay()" title="Click to pick any date">
-          <small><?= $d===$lmToday?'Today · ':'' ?><?= e(date('l',$dTs)) ?></small><b><?= e(date('d M',$dTs)) ?> · <?= e(bs_pretty($d)) ?> <i>📅</i></b>
-          <input type="date" name="d" id="lm_day" value="<?= e($d) ?>" tabindex="-1" aria-label="Pick a date" onclick="event.stopPropagation()" onchange="if(this.value)location.href='?d='+this.value<?= $empFilter?"+'&emp=".$empFilter."'":'' ?>">
-        </button>
-        <a href="<?= e($dayUrl(date('Y-m-d',strtotime('+1 day',$dTs)))) ?>" title="Next day" aria-label="Next day">›</a>
-      </div>
+      <button type="button" class="lm-pick" onclick="lmPickDay()" title="Jump to any date" aria-label="Jump to any date">📅
+        <input type="date" name="d" id="lm_day" value="<?= e($d) ?>" tabindex="-1" aria-label="Pick a date" onclick="event.stopPropagation()" onchange="if(this.value)location.href='?d='+this.value<?= $empFilter?"+'&emp=".$empFilter."'":'' ?>">
+      </button>
       <?php if($d!==$lmToday): ?><a class="lm-today" href="<?= e($dayUrl($lmToday)) ?>">Today</a><?php endif; ?>
     </div>
     <style>
@@ -264,16 +259,66 @@ $lunchLabel = fn($s) => ['ok'=>'Completed','half'=>'Half Day','leave'=>'Leave','
       .lm-step>a:hover{background:var(--brand);color:#fff}
       .lm-lbl{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 16px;min-width:112px;border:0;background:none;color:var(--ink);font:inherit;line-height:1.25;white-space:nowrap}
       .lm-lbl small{font-size:10.5px;font-weight:700;color:var(--muted)} .lm-lbl b{font-size:13.5px;font-weight:800} .lm-lbl i{font-style:normal;font-size:11px}
-      .lm-day .lm-lbl{min-width:196px;height:42px;border-radius:10px;cursor:pointer} .lm-day .lm-lbl:hover{background:var(--surface-2)}
-      .lm-day input{position:absolute;left:50%;bottom:0;width:1px;height:1px;opacity:0;padding:0;border:0;min-height:0;pointer-events:none}
+      .lm-pick{position:relative;width:56px;height:56px;border:1px solid var(--border);border-radius:16px;background:var(--surface);font-size:18px;cursor:pointer} .lm-pick:hover{border-color:var(--brand)}
+      .lm-pick input{position:absolute;left:50%;bottom:0;width:1px;height:1px;opacity:0;padding:0;border:0;min-height:0;pointer-events:none}
       .lm-today{padding:0 20px;height:42px;display:inline-flex;align-items:center;border-radius:99px;background:rgba(99,102,241,.12);color:var(--brand);font-size:12.5px;font-weight:800;text-decoration:none}
-      @media(max-width:560px){.lm-nav,.lm-step{width:100%}.lm-lbl{flex:1}.lm-today{width:100%;justify-content:center}}
+      @media(max-width:560px){.lm-nav{width:100%}.lm-step{flex:1}.lm-lbl{flex:1;min-width:0;padding:0 6px}}
     </style>
     <script>function lmPickDay(){var i=document.getElementById('lm_day');try{i.showPicker();}catch(e){i.focus();i.click();}}</script>
     <button class="btn btn-primary" onclick="openEntry()">＋ Add Lunch Entry</button>
   </div>
 </div>
 <?php if($fl=flash()) echo '<div class="flash">'.e($fl).'</div>'; ?>
+
+<?php
+/* week strip: the Sun–Sat week around the chosen day, each day marked by how much attendance is in */
+$wkStart=date('Y-m-d',strtotime('-'.(int)date('w',strtotime($d)).' days',strtotime($d)));
+$wkEnd=date('Y-m-d',strtotime('+6 days',strtotime($wkStart)));
+$wkStaff=$empFilter?[$empFilter]:$dayStaffIds;
+$wkLogged=[];
+foreach (rows("SELECT order_date,employee_id FROM lunch_orders WHERE order_date BETWEEN ? AND ?",[$wkStart,$wkEnd]) as $w)
+  if (in_array((int)$w['employee_id'],$wkStaff,true)) $wkLogged[$w['order_date']]=($wkLogged[$w['order_date']] ?? 0)+1;
+$wkNeed=count($wkStaff);
+?>
+<nav class="lm-week" aria-label="Choose a day">
+  <a class="lm-wk-arr" href="<?= e($dayUrl(date('Y-m-d',strtotime('-7 days',$dTs)))) ?>" title="Previous week" aria-label="Previous week">‹<em>Previous week</em></a>
+  <div class="lm-days">
+  <?php for($i=0;$i<7;$i++): $wd=date('Y-m-d',strtotime("+$i days",strtotime($wkStart))); $wb=ad_to_bs($wd); $n=$wkLogged[$wd] ?? 0;
+    [$st,$stT] = $wkNeed>0 && $n>=$wkNeed ? ['full','Filled'] : ($n>0 ? ['part',"$n of $wkNeed filled"] : ($wd>$lmToday ? ['next','Upcoming'] : ['none','Not filled'])); ?>
+    <a href="<?= e($dayUrl($wd)) ?>" class="lm-d<?= $wd===$d?' on':'' ?><?= $wd===$lmToday?' today':'' ?>"<?= $wd===$d?' aria-current="date"':'' ?> title="<?= e(date('l, d M Y',strtotime($wd)).' — '.$stT) ?>">
+      <small><?= date('D',strtotime($wd)) ?></small>
+      <b><?= $wb?np_digits($wb[2]):date('j',strtotime($wd)) ?></b>
+      <small><?= date('j M',strtotime($wd)) ?></small>
+      <i class="lm-dot <?= $st ?>"></i>
+    </a>
+  <?php endfor; ?>
+  </div>
+  <a class="lm-wk-arr" href="<?= e($dayUrl(date('Y-m-d',strtotime('+7 days',$dTs)))) ?>" title="Next week" aria-label="Next week"><em>Next week</em>›</a>
+  <div class="lm-key muted"><b><?= e(date('l, d M Y',$dTs)) ?> · <?= e(bs_pretty($d)) ?></b>
+    <span><i class="lm-dot full"></i>filled</span><span><i class="lm-dot part"></i>partly filled</span><span><i class="lm-dot none"></i>not filled</span></div>
+</nav>
+<style>
+.lm-week{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:14px 12px;align-items:center;margin:16px 0;padding:18px 20px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
+.lm-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.lm-d,.lm-wk-arr{text-decoration:none;color:var(--ink);border-radius:14px;transition:background .15s,border-color .15s}
+.lm-d{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 4px 11px;border:1px solid var(--border)}
+.lm-d small{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap} .lm-d b{font-size:20px;line-height:1.25;font-weight:800}
+.lm-d:hover{border-color:var(--brand);background:rgba(99,102,241,.07)}
+.lm-d.today{border-color:var(--brand)}
+.lm-d.on{background:var(--brand);border-color:var(--brand);color:#fff} .lm-d.on small{color:rgba(255,255,255,.9)}
+.lm-dot{display:inline-block;width:8px;height:8px;border-radius:50%;box-sizing:border-box;margin-top:3px}
+.lm-dot.full{background:#22c55e} .lm-dot.part{background:#f59e0b} .lm-dot.none{border:2px solid #94a3b8} .lm-dot.next{opacity:0}
+.lm-d.on .lm-dot{box-shadow:0 0 0 2px #fff} .lm-d.on .lm-dot.none{box-shadow:none;border-color:#fff}
+.lm-wk-arr em{display:none;font-style:normal;font-size:12.5px;font-weight:700}
+.lm-wk-arr{display:flex;align-items:center;justify-content:center;gap:8px;height:48px;font-size:26px;line-height:1} .lm-wk-arr:hover{background:var(--brand);color:#fff}
+.lm-key{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding:0 56px;font-size:12px} .lm-key b{margin-right:auto;color:var(--ink);font-size:13px}
+.lm-key span{display:inline-flex;align-items:center;gap:7px} .lm-key .lm-dot{margin:0}
+@media(max-width:700px){
+  .lm-week{grid-template-columns:1fr 1fr;padding:14px;gap:12px}
+  .lm-days{grid-column:1/-1;order:-1;gap:5px} .lm-d{padding:9px 0 10px;border-radius:11px} .lm-d small{font-size:10.5px} .lm-d b{font-size:17px}
+  .lm-wk-arr em{display:inline} .lm-wk-arr{height:42px;font-size:20px;border:1px solid var(--border)} .lm-key{padding:0} .lm-key b{width:100%}
+}
+</style>
 
 <div class="mgrid">
   <div class="metric blue"><div><div class="mv" style="font-size:19px"><?= number_format(count($dayStaffIds)) ?></div><div class="ml">Active Staff</div></div><div class="mi">👥</div></div>

@@ -170,7 +170,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
   }
   header('Location: expenses.php'); exit;
 }
-$PAGE_TITLE='Expenses'; require __DIR__.'/includes/header.php';
+$PAGE_TITLE='Expense & Ads'; require __DIR__.'/includes/header.php';
 $ex=rows("SELECT * FROM expenses ORDER BY expense_date DESC, id DESC");
 $products=rows("SELECT * FROM products ORDER BY name");
 $adsOnCount=count(array_filter($products,fn($p)=>!empty($p['ads_on'])));
@@ -258,7 +258,7 @@ function hqs($overrides=[]) {
   return '?'.http_build_query($merged).'#expense-history';
 }
 ?>
-<div class="page-head"><div><h1>Expenses</h1><p>Track cash, bank & ad spend</p></div></div>
+<div class="page-head"><div><h1>💸 Expense &amp; Ads</h1><p>Track cash, bank & ad spend</p></div></div>
 <?php if($fl=flash()) echo '<div class="flash">'.e($fl).'</div>'; ?>
 <?php /* only flag Salary-category rows NOT linked from a Staff & Salary entry —
    linked ones are auto-synced from there (see salary_expense_sync() in salary.php)

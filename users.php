@@ -91,7 +91,7 @@ function all_access_pages() {
     'analytics_exchanges.php'=>['🔁','Exchanges','Money'],
     'analytics_salesperson.php'=>['🧑‍💼','Sales Person Analytics','Money'],
     'analytics_branches.php'=>['🚚','Branch Performance','Money'],
-    'expenses.php'=>['💸','Expenses','Money'], 'reports.php'=>['📊','Reports (classic)','Money'],
+    'expenses.php'=>['💸','Expense & Ads','Money'], 'reports.php'=>['📊','Reports (classic)','Money'],
     'invoice.php'=>['🧾','Invoices','Core'], 'ncm_comments.php'=>['💬','NCM Comment Center','Delivery'],
     'products.php'=>['🏷️','Products','Inventory'], 'vendor_purchases.php'=>['🏭','Vendor Purchases','Inventory'],
     'customers.php'=>['👥','Customer Insights','People'], 'salary.php'=>['💵','Staff & Salary','People'], 'lunch_management.php'=>['🍱','Lunch Management','People'],

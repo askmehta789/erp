@@ -701,7 +701,7 @@ $kpis = array_merge($kpis, [
   <?php endforeach; ?>
 </div>
 
-<?php if($adsUntagged>0): ?><div class="pv-alert warn"><span class="pv-ai"><?= $pvI('<path d="M3 11l15-6v14L3 13v-2zM7 12.5V18a2 2 0 0 0 4 0v-3.5"/>', 16) ?></span><span><b><?= money($adsUntagged) ?></b> of ad spend isn't tagged to a product, so it's not deducted from product profit.</span><a href="expenses.php">Tag in Expenses</a></div><?php endif; ?>
+<?php if($adsUntagged>0): ?><div class="pv-alert warn"><span class="pv-ai"><?= $pvI('<path d="M3 11l15-6v14L3 13v-2zM7 12.5V18a2 2 0 0 0 4 0v-3.5"/>', 16) ?></span><span><b><?= money($adsUntagged) ?></b> of ad spend isn't tagged to a product, so it's not deducted from product profit.</span><a href="expenses.php">Tag in Expense &amp; Ads</a></div><?php endif; ?>
 <?php if($adsStopCount>0): ?><div class="pv-alert bad"><span class="pv-ai"><?= $pvI('<path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/>', 16) ?></span><span><b><?= $adsStopCount ?> product<?= $adsStopCount>1?'s are':' is' ?> losing money on ads</b><?= $adsWatchCount>0?' · '.$adsWatchCount.' more to watch':'' ?></span><button type="button" onclick="pvChip('loss')">Show them</button></div>
 <?php elseif($adsWatchCount>0): ?><div class="pv-alert warn"><span class="pv-ai"><?= $pvI('<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16v.01"/>', 16) ?></span><span><b><?= $adsWatchCount ?> product<?= $adsWatchCount>1?'s':'' ?> worth watching</b> — weak ROAS or a higher return rate while running ads.</span></div>
 <?php endif; ?>

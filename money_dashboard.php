@@ -184,7 +184,7 @@ body.dark .mx-note.info .ic{color:#60a5fa}
 <div class="mx-head">
   <div><h1>Money Dashboard</h1><p>All-time · bank accounts, COD ledger, expenses, salary &amp; vendor payments in one place</p></div>
   <div class="mx-links">
-    <a href="banks.php">🏦 Bank Accounts</a><a href="cod.php">💵 COD Ledger</a><a href="expenses.php">🧾 Expenses</a>
+    <a href="banks.php">🏦 Bank Accounts</a><a href="cod.php">💵 COD Ledger</a><a href="expenses.php">💸 Expense &amp; Ads</a>
   </div>
 </div>
 

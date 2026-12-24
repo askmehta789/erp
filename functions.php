@@ -90,12 +90,13 @@ function nav_items_raw() {
   ], $darazGrp, [
     ['grp','delivery','🚚','Delivery', $deliveryKids],
     ['grp','money','💰','Money', [
-      /* overview → where money sits → money owed to you → money going out */
+      /* overview → where money sits → money owed to you */
       ['money_dashboard.php','💰','Money Dashboard'],
       ['banks.php','🏦','Bank Accounts'],
       ['cod.php','💵','COD Ledger'],
-      ['expenses.php','💸','Expenses'],
     ]],
+    /* expenses and ad spend: used daily, so one click away instead of inside Money */
+    ['expenses.php','💸','Expense & Ads'],
     /* vendors & ad agencies have their own place in the menu (statements, dues, payments) */
     ['payees.php','🤝','Vendor Payment'],
     ['grp','analytics','📈','Analytics', [

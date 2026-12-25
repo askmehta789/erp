@@ -87,7 +87,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       if (!$pp && !$qty && !$pr) continue;
       if ($pp===-1 && $nn==='') { flash('Type the name of the new product.'); header("Location: $back"); exit; }
       if (!$pp || $qty<=0 || $pr<=0) { flash('Each product line needs a product, a quantity and a price.'); header("Location: $back"); exit; }
-      $L[]=['pid'=>$pp,'qty'=>$qty,'price'=>$pr,'bid'=>$bid,'newname'=>$nn,'newsell'=>$nsell];
+      $sc=batch_short_calc($qty,$_POST['line_recv'][$i] ?? '',0,$_POST['line_smode'][$i] ?? '');   /* fewer pcs arrived than ordered? */
+      if (isset($sc['error'])) { flash(($pp===-1?$nn:(string)val("SELECT name FROM products WHERE id=?",[$pp])).': '.$sc['error']); header("Location: $back"); exit; }
+      $L[]=['in'=>$sc['in'],'short'=>$sc['short'],'mode'=>$sc['mode'],'pid'=>$pp,'qty'=>$qty,'price'=>$pr,'bid'=>$bid,'newname'=>$nn,'newsell'=>$nsell];
     }
     if (!$L) { flash('Add at least one product.'); header("Location: $back"); exit; }
 
@@ -128,17 +130,16 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         $b = $l['bid'] ? row("SELECT * FROM stock_batches WHERE id=? AND import_id=?",[$l['bid'],$id]) : null;
         if ($b) {
           $used=(int)$b['qty_in']-(int)$b['qty_left'];
-          $short=(int)$b['qty_short']; $l['qty']-=$short;   /* the form shows ordered; short pcs are managed on the product page */
-          if ($l['qty']<max(0,$used) || ($l['qty']<=0 && $b['short_mode']!=='later')) throw new Exception("Quantity can't go below ".($used+$short)." pcs — ".($short?"$used sold and $short marked missing.":'that many are already sold.'));
+          if ($l['in']<$used) throw new Exception("Received can't go below $used pcs — that many are already sold.");
           if ($used>0 && (int)$b['product_id']!==$l['pid']) throw new Exception("Can't change the product on a line that already has sales.");
-          q("UPDATE stock_batches SET product_id=?, purchase_date=?, qty_in=?, qty_left=?, import_price=?, supplier_id=? WHERE id=?",
-            [$l['pid'],$date,$l['qty'],$l['qty']-$used,$l['price'],$sid,(int)$b['id']]);
+          q("UPDATE stock_batches SET product_id=?, purchase_date=?, qty_in=?, qty_left=?, import_price=?, supplier_id=?, qty_short=?, short_mode=? WHERE id=?",
+            [$l['pid'],$date,$l['in'],$l['in']-$used,$l['price'],$sid,$l['short'],$l['mode'],(int)$b['id']]);
           if ((int)$b['product_id']!==$l['pid']) stock_cache((int)$b['product_id']);
           $keep[]=(int)$b['id'];
         } else {
           batches_migrate($l['pid']);
-          q("INSERT INTO stock_batches(product_id,purchase_date,qty_in,qty_left,unit_cost,note,supplier_id,import_id,import_price) VALUES(?,?,?,?,0,?,?,?,?)",
-            [$l['pid'],$date,$l['qty'],$l['qty'],'Import'.($ref!==''?' '.$ref:' #'.$id),$sid,$id,$l['price']]);
+          q("INSERT INTO stock_batches(product_id,purchase_date,qty_in,qty_left,unit_cost,note,supplier_id,import_id,import_price,qty_short,short_mode) VALUES(?,?,?,?,0,?,?,?,?,?,?)",
+            [$l['pid'],$date,$l['in'],$l['in'],'Import'.($ref!==''?' '.$ref:' #'.$id),$sid,$id,$l['price'],$l['short'],$l['mode']]);
           $keep[]=(int)db()->lastInsertId();
           q("UPDATE products SET no_restock=0 WHERE id=?",[$l['pid']]);   /* bought again → back on the restock list */
         }
@@ -179,7 +180,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 
 /* ---------- data ---------- */
 $PAGE_TITLE='Import Shipments';
-$products  = rows("SELECT id,name FROM products ORDER BY name");
+$products  = sort_by_sku(rows("SELECT id,name,sku FROM products"));
 $suppliers = rows("SELECT id,name FROM suppliers ORDER BY name");
 $payees    = rows("SELECT id,name FROM payees ORDER BY name");
 $payeeName = array_column($payees,'name','id');
@@ -239,20 +240,24 @@ require __DIR__.'/includes/header.php';
 
     <h3 class="im-h">1 · Products from the vendor</h3>
     <div class="im-tbl">
-      <div class="im-r im-hd"><div>Product</div><div class="right">Qty</div><div class="right">Price / pc (<span class="imCur">₹</span>)</div><div class="right">Goods (Rs)</div><div class="right">+ Transport &amp; import</div><div class="right">Landed cost / pc</div><div></div></div>
+      <div class="im-r im-hd"><div>Product</div><div class="right">Ordered</div><div class="right">Received</div><div class="right">Price / pc (<span class="imCur">₹</span>)</div><div class="right">Goods (Rs)</div><div class="right">+ Transport &amp; import</div><div class="right">Landed cost / pc</div><div></div></div>
       <div id="imLines">
       <?php foreach($FL as $l): $used=isset($l['qty_in'])?(int)$l['qty_in']-(int)$l['qty_left']:0; ?>
-        <div class="im-r im-line" data-short="<?= (int)($l['qty_short'] ?? 0) ?>" data-smode="<?= e($l['short_mode'] ?? '') ?>">
+        <div class="im-r im-line">
           <div><input type="hidden" name="line_batch[]" value="<?= (int)($l['id'] ?? 0) ?>">
             <select name="line_product[]" onchange="imCalc()" <?= $used?'title="has sales — product locked"':'' ?>><option value="">— product —</option>
-            <?php foreach($products as $p): ?><option value="<?= (int)$p['id'] ?>" <?= (int)($l['product_id']??0)===(int)$p['id']?'selected':'' ?>><?= e($p['name']) ?></option><?php endforeach; ?><?php if(!$used): ?><option value="-1">＋ New product…</option><?php endif; ?></select>
+            <?php foreach($products as $p): ?><option value="<?= (int)$p['id'] ?>" <?= (int)($l['product_id']??0)===(int)$p['id']?'selected':'' ?>><?= e(product_label($p)) ?></option><?php endforeach; ?><?php if(!$used): ?><option value="-1">＋ New product…</option><?php endif; ?></select>
             <div class="im-new" style="display:none"><input name="line_newname[]" placeholder="New product name"><input type="number" step="any" min="0" name="line_newsell[]" placeholder="Selling price (Rs)"></div>
-            <?php if($used): ?><small class="muted"><?= $used ?> pcs already sold</small><?php endif; ?>
-            <?php if(!empty($l['qty_short'])): ?><small class="muted"><?= (int)$l['qty_short'] ?> pcs <?= $l['short_mode']==='later'?'still to come':'missing' ?> · <a href="product_detail.php?id=<?= (int)$l['product_id'] ?>">change on the product page</a></small><?php endif; ?></div>
-          <div><input type="number" name="line_qty[]" min="<?= max(1,$used) ?>" value="<?= e(isset($l['qty_in'])?(string)((int)$l['qty_in']+(int)$l['qty_short']):'') ?>" oninput="imCalc()" placeholder="0"></div>
-          <div><input type="number" step="any" min="0" name="line_price[]" value="<?= e((string)($l['import_price'] ?? '')) ?>" oninput="imCalc()" placeholder="0"></div>
+            <?php if($used): ?><small class="muted"><?= $used ?> pcs already sold</small><?php endif; ?></div>
+          <div><label class="im-ml">Ordered</label><input type="number" name="line_qty[]" min="<?= max(1,$used) ?>" value="<?= e(isset($l['qty_in'])?(string)((int)$l['qty_in']+(int)$l['qty_short']):'') ?>" oninput="imCalc()" placeholder="0"></div>
+          <div><label class="im-ml">Received</label><input type="number" name="line_recv[]" min="<?= $used ?>" value="<?= !empty($l['qty_short'])?(int)$l['qty_in']:'' ?>" oninput="imCalc()" placeholder="all"></div>
+          <div><label class="im-ml">Price / pc</label><input type="number" step="any" min="0" name="line_price[]" value="<?= e((string)($l['import_price'] ?? '')) ?>" oninput="imCalc()" placeholder="0"></div>
           <div class="right num im-goods">—</div><div class="right num im-share">—</div><div class="right num im-landed">—</div>
           <div class="right"><?php if(!$used): ?><button type="button" class="iact del" onclick="imDel(this)" title="Remove">✕</button><?php endif; ?></div>
+          <div class="im-short" style="display:none"><b class="im-short-n"></b>
+            <select name="line_smode[]" onchange="imCalc()" aria-label="What happened to the missing pieces">
+              <option value="loss"<?= ($l['short_mode'] ?? '')==='loss'?' selected':'' ?>>No refund, I bear the cost</option><option value="later"<?= ($l['short_mode'] ?? '')==='later'?' selected':'' ?>>Vendor will send them later</option><option value="credit"<?= ($l['short_mode'] ?? '')==='credit'?' selected':'' ?>>Vendor refunds or adjusts them</option></select>
+            <small class="im-short-t muted"></small></div>
         </div>
       <?php endforeach; ?>
       </div>
@@ -294,12 +299,17 @@ require __DIR__.'/includes/header.php';
   </div>
 </form>
 <template id="imLineTpl"><div class="im-r im-line">
-  <div><input type="hidden" name="line_batch[]" value="0"><select name="line_product[]" onchange="imCalc()"><option value="">— product —</option><?php foreach($products as $p): ?><option value="<?= (int)$p['id'] ?>"><?= e($p['name']) ?></option><?php endforeach; ?><option value="-1">＋ New product…</option></select>
+  <div><input type="hidden" name="line_batch[]" value="0"><select name="line_product[]" onchange="imCalc()"><option value="">— product —</option><?php foreach($products as $p): ?><option value="<?= (int)$p['id'] ?>"><?= e(product_label($p)) ?></option><?php endforeach; ?><option value="-1">＋ New product…</option></select>
     <div class="im-new" style="display:none"><input name="line_newname[]" placeholder="New product name"><input type="number" step="any" min="0" name="line_newsell[]" placeholder="Selling price (Rs)"></div></div>
-  <div><input type="number" name="line_qty[]" min="1" oninput="imCalc()" placeholder="0"></div>
-  <div><input type="number" step="any" min="0" name="line_price[]" oninput="imCalc()" placeholder="0"></div>
+  <div><label class="im-ml">Ordered</label><input type="number" name="line_qty[]" min="1" oninput="imCalc()" placeholder="0"></div>
+  <div><label class="im-ml">Received</label><input type="number" name="line_recv[]" min="0" oninput="imCalc()" placeholder="all"></div>
+  <div><label class="im-ml">Price / pc</label><input type="number" step="any" min="0" name="line_price[]" oninput="imCalc()" placeholder="0"></div>
   <div class="right num im-goods">—</div><div class="right num im-share">—</div><div class="right num im-landed">—</div>
-  <div class="right"><button type="button" class="iact del" onclick="imDel(this)" title="Remove">✕</button></div></div></template>
+  <div class="right"><button type="button" class="iact del" onclick="imDel(this)" title="Remove">✕</button></div>
+  <div class="im-short" style="display:none"><b class="im-short-n"></b>
+            <select name="line_smode[]" onchange="imCalc()" aria-label="What happened to the missing pieces">
+              <option value="loss">No refund, I bear the cost</option><option value="later">Vendor will send them later</option><option value="credit">Vendor refunds or adjusts them</option></select>
+            <small class="im-short-t muted"></small></div></div></template>
 <template id="imChTpl"><div class="im-r2 im-ch">
   <div><input type="hidden" name="ch_id[]" value="0"><select name="ch_kind[]"><?php foreach($CHARGE_KINDS as $k): ?><option><?= e($k) ?></option><?php endforeach; ?></select></div>
   <div><input name="ch_label[]" placeholder="details"></div>
@@ -318,7 +328,13 @@ function imCalc(){
   var fx=inr?(parseFloat(document.getElementById('imFx').value)||0):1, G=0, C=0, rows=[];
   document.querySelectorAll('#imLines .im-line').forEach(function(r){
     var q=parseFloat(r.querySelector('[name="line_qty[]"]').value)||0, p=parseFloat(r.querySelector('[name="line_price[]"]').value)||0;
-    var sh=parseInt(r.getAttribute('data-short'))||0, sm=r.getAttribute('data-smode');   /* short delivery: same rules as the server */
+    /* short delivery: same rules as batch_short_calc() / import_recalc() */
+    var ri=r.querySelector('[name="line_recv[]"]'), got=ri.value===''?q:(parseInt(ri.value)||0), sh=Math.max(0,q-got), ms=r.querySelector('[name="line_smode[]"]'), sm=ms.value;
+    ri.setCustomValidity(got>q ? "Received can't be more than ordered ("+q+")." : '');
+    ms.options[0].disabled=got<=0; if(sh&&got<=0&&sm==='loss') sm=ms.value='later';
+    r.querySelector('.im-short').style.display=sh?'':'none';
+    if(sh){ r.querySelector('.im-short-n').textContent=sh+(sh===1?' piece':' pieces')+' missing:';
+      r.querySelector('.im-short-t').textContent = sm==='loss' ? 'Vendor billed for '+q+'. Cost goes on the '+got+' that arrived.' : sm==='later' ? 'Vendor billed for '+q+'. '+got+' in stock now.' : 'Vendor billed for '+got+' only.'; }
     var g=(sm==='credit'?q-sh:q)*p*fx; G+=g; rows.push([r,sm==='later'?q:q-sh,g]);
   });
   document.querySelectorAll('#imCharges [name="ch_amount[]"]').forEach(function(i){ C+=parseFloat(i.value)||0; });
@@ -402,8 +418,11 @@ document.addEventListener('DOMContentLoaded',imCalc);
 .im-h{font-size:13px;font-weight:800;margin:22px 0 10px}
 .im-h .muted{font-weight:500}
 .im-tbl{border:1px solid var(--border);border-radius:12px;padding:8px 10px 10px}
-.im-r{display:grid;grid-template-columns:2.2fr .7fr 1fr 1fr 1.1fr 1fr 34px;gap:10px;align-items:center;padding:6px 0}
+.im-r{display:grid;grid-template-columns:2.1fr .75fr .75fr .9fr 1fr 1.1fr 1fr 34px;gap:10px;align-items:center;padding:6px 0}
 .im-r2{display:grid;grid-template-columns:1.2fr 1.6fr .9fr 1.4fr 34px;gap:10px;align-items:start;padding:6px 0}
+.im-ml{display:none;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px}
+.im-short{grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;border-left:3px solid var(--amber);border-radius:9px;background:var(--surface-2);font-size:12.5px}
+.im-tbl .im-short select{width:auto;max-width:100%}
 .im-hd{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:2px}
 .im-tbl .btn{margin-top:6px}
 .im-new{display:grid;grid-template-columns:1.6fr 1fr;gap:6px;margin-top:6px}
@@ -419,6 +438,6 @@ document.addEventListener('DOMContentLoaded',imCalc);
 .im-chip small{color:var(--muted)} .im-chip a{color:var(--brand);text-decoration:none}
 .im-chip.am{background:var(--amber-bg)} .im-chip.warn{background:var(--amber-bg);color:var(--amber);font-weight:600}
 .im-chip.tot{background:var(--green-bg);font-weight:800}
-@media(max-width:900px){.im-top{grid-template-columns:1fr 1fr}.im-r{grid-template-columns:1fr 1fr 1fr}.im-r .im-share,.im-r .im-goods{display:none}.im-r>div:first-child{grid-column:1/-1}.im-hd{display:none}.im-r2{grid-template-columns:1fr 1fr}.im-sum{grid-template-columns:1fr 1fr}}
+@media(max-width:900px){.im-ml{display:block}.im-landed::before{content:'Landed / pc ';font-weight:600;color:var(--muted);font-size:11px}.im-top{grid-template-columns:1fr 1fr}.im-r{grid-template-columns:1fr 1fr 1fr}.im-r .im-share,.im-r .im-goods{display:none}.im-r>div:first-child{grid-column:1/-1}.im-hd{display:none}.im-r2{grid-template-columns:1fr 1fr}.im-sum{grid-template-columns:1fr 1fr}}
 </style>
 <?php require __DIR__.'/includes/footer.php'; ?>

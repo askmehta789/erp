@@ -45,7 +45,7 @@ $from = $_GET['from'] ?? date('Y-m-d', strtotime('-90 days'));
 if ($from > $to) { $t=$from; $from=$to; $to=$t; }
 $pid = (int)($_GET['pid'] ?? 0);
 $pw  = $pid ? " AND o.product_id = ".$pid : "";
-$allProducts = rows("SELECT id,name FROM products ORDER BY name");
+$allProducts = sort_by_sku(rows("SELECT id,name,sku FROM products"));
 $pName = $pid ? (string)val("SELECT name FROM products WHERE id=?",[$pid]) : '';
 
 $connected=false; $branchNames=[];
@@ -149,7 +149,7 @@ require __DIR__.'/includes/header.php';
   <label class="muted" style="font-size:12px">To <input type="date" name="to" value="<?= e($to) ?>" onchange="this.form.submit()"></label>
   <select name="pid" onchange="this.form.submit()">
     <option value="0">All products</option>
-    <?php foreach($allProducts as $pp): ?><option value="<?= (int)$pp['id'] ?>" <?= $pid===(int)$pp['id']?'selected':'' ?>><?= e($pp['name']) ?></option><?php endforeach; ?>
+    <?php foreach($allProducts as $pp): ?><option value="<?= (int)$pp['id'] ?>" <?= $pid===(int)$pp['id']?'selected':'' ?>><?= e(product_label($pp)) ?></option><?php endforeach; ?>
   </select>
 </form>
 

@@ -11,7 +11,7 @@ $PAGE_TITLE='Customer Insights';
 
 $pid = (int)($_GET['pid'] ?? 0);
 $pw  = $pid ? " AND o.product_id = ".$pid : "";
-$allProducts = rows("SELECT id,name FROM products ORDER BY name");
+$allProducts = sort_by_sku(rows("SELECT id,name,sku FROM products"));
 $pName = $pid ? (string)val("SELECT name FROM products WHERE id=?",[$pid]) : '';
 
 ensure_order_exchange_cols();
@@ -157,7 +157,7 @@ require __DIR__.'/includes/header.php';
   <form method="get" style="display:inline">
     <select name="pid" onchange="this.form.submit()" style="border-radius:99px;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.15);color:#fff;padding:8px 14px;font:inherit;font-size:12.5px">
       <option value="0" style="color:#1e2334">All products</option>
-      <?php foreach($allProducts as $pp): ?><option value="<?= (int)$pp['id'] ?>" style="color:#1e2334" <?= $pid===(int)$pp['id']?'selected':'' ?>><?= e($pp['name']) ?></option><?php endforeach; ?>
+      <?php foreach($allProducts as $pp): ?><option value="<?= (int)$pp['id'] ?>" style="color:#1e2334" <?= $pid===(int)$pp['id']?'selected':'' ?>><?= e(product_label($pp)) ?></option><?php endforeach; ?>
     </select>
   </form>
 </div>

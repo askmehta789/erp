@@ -105,7 +105,24 @@ $maxProdQty = $byProduct ? max(array_column($byProduct,'qty')) : 1;
 $unlinkedCount = (int)val("SELECT COUNT(*) FROM stock_batches WHERE supplier_id IS NULL AND note NOT IN ('Count adjustment +','returned from Hungry Hunter','returned from Dropex')");
 $unlinkedQty   = (int)val("SELECT COALESCE(SUM(qty_in),0) FROM stock_batches WHERE supplier_id IS NULL AND note NOT IN ('Count adjustment +','returned from Hungry Hunter','returned from Dropex')");
 
-$view = ($_GET['view'] ?? '')==='unlinked' ? 'unlinked' : 'vendor';
+$view = in_array($_GET['view'] ?? '', ['unlinked','missing'], true) ? $_GET['view'] : 'vendor';
+
+/* missing pieces: what is still to come, and each vendor's shortage record */
+$toComeRows = batches_to_come();
+$toComeQty  = array_sum(array_map(fn($b)=>(int)$b['qty_short'],$toComeRows));
+$vRec=[];
+if ($view==='missing') {
+  foreach (rows("SELECT b.*, s.name AS vendor FROM stock_batches b JOIN suppliers s ON s.id=b.supplier_id") as $b) {
+    if (!is_real_purchase_batch($b['note'])) continue;
+    $s=(int)$b['supplier_id'];
+    $vRec[$s] ??= ['name'=>$b['vendor'],'ordered'=>0,'missing'=>0,'lost'=>0,'refund'=>0,'come'=>0,'late'=>0];
+    $sh=(int)$b['qty_short']; $amt=$sh*batch_vendor_rate($b);   /* at the vendor's price */
+    $vRec[$s]['ordered'] += (int)$b['qty_in']+$sh; $vRec[$s]['late'] += (int)$b['qty_late'];
+    if ($b['short_mode']==='later') $vRec[$s]['come'] += $sh;
+    elseif ($sh) { $vRec[$s]['missing'] += $sh; $vRec[$s][$b['short_mode']==='credit'?'refund':'lost'] += $amt; }
+  }
+  uasort($vRec, fn($a,$b)=>[$b['lost'],$b['missing'],$b['come']] <=> [$a['lost'],$a['missing'],$a['come']]);
+}
 $unlinkedBatches=[]; $allVendorsForPicker=[];
 if ($view==='unlinked') {
   $unlinkedBatches = rows("SELECT b.*, p.name AS product_name FROM stock_batches b
@@ -152,17 +169,64 @@ body.dark .vp-unlinked a{color:#fdba74 !important}
   <p>Every product, every quantity, purchased from one supplier</p>
   <?php if($vendorsWithData || $unlinkedCount>0): ?>
   <div class="vp-picker">
+    <a href="?view=missing" class="<?= $view==='missing'?'on':'' ?>">Missing pieces<?= $toComeQty>0?' ('.number_format($toComeQty).' to come)':'' ?></a>
     <?php foreach($vendorsWithData as $v): ?><a href="?vendor=<?= (int)$v['id'] ?><?= $pmonth!==''?'&pmonth='.e($pmonth):'' ?>" class="<?= ($view==='vendor'&&$vid===(int)$v['id'])?'on':'' ?>"><?= e($v['name']) ?></a><?php endforeach; ?>
     <?php if($unlinkedCount>0): ?><a href="?view=unlinked" class="<?= $view==='unlinked'?'on':'' ?>" style="background:rgba(217,119,6,.35)">🏷️ Unlinked (<?= $unlinkedCount ?>)</a><?php endif; ?>
   </div>
   <?php endif; ?>
 </div>
 
-<?php if($unlinkedCount>0 && $view!=='unlinked'): ?>
+<?php if($unlinkedCount>0 && $view==='vendor'): ?>
 <div class="vp-unlinked">ℹ️ <b><?= number_format($unlinkedQty) ?> pcs</b> across <b><?= $unlinkedCount ?></b> purchase batch<?= $unlinkedCount===1?'':'es' ?> have no vendor linked — likely added before this page existed. They're not guessed into any vendor's numbers here. <a href="?view=unlinked" style="color:#9a3412;font-weight:800;text-decoration:underline">Assign them to a vendor now →</a></div>
 <?php endif; ?>
 
-<?php if($view==='unlinked'): ?>
+<?php if($view==='missing'): ?>
+<?php if($fl=flash()) echo '<div class="flash">'.e($fl).'</div>'; ?>
+<div class="vp-card">
+  <h3>Still to come</h3>
+  <?php if($toComeRows): ?>
+  <p class="muted" style="font-size:12px;margin-bottom:10px"><b style="color:var(--ink)"><?= number_format($toComeQty) ?> pcs</b> you were charged for, worth <b style="color:var(--ink)"><?= money(array_sum(array_map(fn($b)=>(int)$b['qty_short']*batch_vendor_rate($b),$toComeRows))) ?></b>. Longest wait first.</p>
+  <div class="table-wrap"><table class="tbl num-tbl">
+    <thead><tr><th style="text-align:left">Product</th><th style="text-align:left">Vendor</th><th>Purchased</th><th class="right">Waiting</th><th class="right">To come</th><th></th></tr></thead><tbody>
+    <?php foreach($toComeRows as $b): $d=max(0,(int)$b['days']); ?>
+    <tr>
+      <td style="text-align:left"><a href="product_detail.php?id=<?= (int)$b['product_id'] ?>"><b><?= e($b['product_name']?:'(deleted product)') ?></b></a><?= $b['sku']?'<div class="muted" style="font-size:10.5px">'.e($b['sku']).'</div>':'' ?></td>
+      <td style="text-align:left"><?= e($b['vendor']?:'No vendor') ?></td>
+      <td style="white-space:nowrap"><?= e(date('d M Y',strtotime($b['purchase_date']))) ?></td>
+      <td class="right" style="white-space:nowrap;font-weight:700;color:var(--<?= $d>=14?'red':($d>=7?'amber':'ink') ?>)"><?= $d===0?'Today':$d.' day'.($d===1?'':'s') ?></td>
+      <td class="right" style="white-space:nowrap"><b><?= number_format((int)$b['qty_short']) ?></b> <span class="muted">of <?= number_format((int)$b['qty_in']+(int)$b['qty_short']) ?></span></td>
+      <td style="text-align:right"><form method="post" action="products.php" style="display:inline-flex;gap:6px;align-items:center">
+        <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="short_arrived"><input type="hidden" name="batch_id" value="<?= (int)$b['id'] ?>"><input type="hidden" name="return_to" value="vendor_purchases.php?view=missing">
+        <input type="number" name="arrived" min="1" max="<?= (int)$b['qty_short'] ?>" value="<?= (int)$b['qty_short'] ?>" required aria-label="Pieces arrived" style="width:70px">
+        <button class="btn btn-sm btn-primary" style="white-space:nowrap">They arrived</button>
+        <a class="btn btn-sm" style="white-space:nowrap" href="product_detail.php?id=<?= (int)$b['product_id'] ?>&editbatch=<?= (int)$b['id'] ?>">Not coming</a></form></td>
+    </tr>
+    <?php endforeach; ?>
+  </tbody></table></div>
+  <?php else: ?><div class="vp-empty">Nothing to wait for. When fewer pieces arrive and the vendor promises the rest, they show here.</div><?php endif; ?>
+</div>
+<div class="vp-card">
+  <h3>Shortage record by vendor</h3>
+  <?php if($vRec): ?>
+  <div class="table-wrap"><table class="tbl num-tbl">
+    <thead><tr><th style="text-align:left">Vendor</th><th class="right">Ordered</th><th class="right">Missing</th><th class="right">You lost</th><th class="right">Refunded / not billed</th><th class="right">Still to come</th><th class="right">Came late</th></tr></thead><tbody>
+    <?php foreach($vRec as $s=>$r): ?>
+    <tr>
+      <td style="text-align:left"><a href="?vendor=<?= (int)$s ?>"><b><?= e($r['name']) ?></b></a></td>
+      <td class="right"><?= number_format($r['ordered']) ?></td>
+      <td class="right"><?php if($r['missing']): ?><b><?= number_format($r['missing']) ?></b> <span class="muted"><?= number_format($r['missing']/max(1,$r['ordered'])*100,1) ?>%</span><?php else: ?>0<?php endif; ?></td>
+      <td class="right" style="font-weight:800;<?= $r['lost']>0?'color:var(--red)':'' ?>"><?= $r['lost']>0?money($r['lost']):'—' ?></td>
+      <td class="right"><?= $r['refund']>0?money($r['refund']):'—' ?></td>
+      <td class="right"><?= $r['come']?number_format($r['come']):'—' ?></td>
+      <td class="right"><?= $r['late']?number_format($r['late']):'—' ?></td>
+    </tr>
+    <?php endforeach; ?>
+  </tbody></table></div>
+  <p class="muted" style="font-size:11.5px;margin-top:10px">Amounts are at the vendor's own price, without transport. Only shortages entered in the Received box are counted.</p>
+  <?php else: ?><div class="vp-empty">No vendor purchases yet.</div><?php endif; ?>
+</div>
+
+<?php elseif($view==='unlinked'): ?>
 
 <div class="vp-card">
   <h3>🏷️ Unlinked Purchases — assign a vendor to old data</h3>

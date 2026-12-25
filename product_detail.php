@@ -377,7 +377,7 @@ require __DIR__.'/includes/header.php';
       <td><?= money($b['unit_cost']) ?><?php if($b['short_mode']==='loss' && empty($b['import_id'])): ?><div class="muted" style="font-size:10.5px;white-space:nowrap">vendor <?= money(batch_vendor_rate($b)) ?></div><?php endif; ?></td><td><?= money((int)$b['qty_left']*(float)$b['unit_cost']) ?></td>
       <td style="text-align:left" class="muted"><?= e($b['note']) ?></td>
       <td style="text-align:right;white-space:nowrap">
-        <button type="button" class="iact" title="Edit batch" data-rec="<?= e(json_encode(['id'=>(int)$b['id'],'purchase_date'=>$b['purchase_date'],'qty_in'=>(int)$b['qty_in'],'short'=>$short,'short_mode'=>$b['short_mode'],'import'=>!empty($b['import_id']),'unit_cost'=>!empty($b['import_id'])?(float)$b['unit_cost']:batch_vendor_rate($b),'note'=>$b['note'],'supplier_id'=>(int)($b['supplier_id']??0),'consumed'=>$consumed])) ?>" onclick="openEditBatch(JSON.parse(this.getAttribute('data-rec')))">✏️</button>
+        <button type="button" class="iact" title="Edit batch" data-bid="<?= (int)$b['id'] ?>" data-rec="<?= e(json_encode(['id'=>(int)$b['id'],'purchase_date'=>$b['purchase_date'],'qty_in'=>(int)$b['qty_in'],'short'=>$short,'short_mode'=>$b['short_mode'],'import'=>!empty($b['import_id']),'unit_cost'=>!empty($b['import_id'])?(float)$b['unit_cost']:batch_vendor_rate($b),'note'=>$b['note'],'supplier_id'=>(int)($b['supplier_id']??0),'consumed'=>$consumed])) ?>" onclick="openEditBatch(JSON.parse(this.getAttribute('data-rec')))">✏️</button>
         <?php if($consumed<=0): ?>
         <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Delete this batch? This cannot be undone.')">
           <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="delete_batch"><input type="hidden" name="batch_id" value="<?= (int)$b['id'] ?>">
@@ -849,6 +849,9 @@ function openEditBatch(rec){
 }
 function closeEditBatch(){document.getElementById('editBatchModal').classList.remove('open');}
 document.getElementById('editBatchModal').addEventListener('click',function(e){if(e.target===this)closeEditBatch();});
+
+/* "Not coming" on the missing-pieces list lands here with the batch to edit */
+(function(){ var m=/[?&]editbatch=(\d+)/.exec(location.search), b=m&&document.querySelector('[data-bid="'+m[1]+'"]'); if(b) b.click(); })();
 
 function pddShowMore(btn){
   var tbl=btn.previousElementSibling;   // .table-wrap right before the button

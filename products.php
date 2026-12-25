@@ -94,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['e
       if ($n<=0) flash('Nothing to add. Check the number of pieces.');
       else {
         $rest=(int)$b['qty_short']-$n;
-        q("UPDATE stock_batches SET qty_in=qty_in+?, qty_left=qty_left+?, qty_short=?, short_mode=? WHERE id=?",[$n,$n,$rest,$rest?'later':'',$bid]);
+        q("UPDATE stock_batches SET qty_in=qty_in+?, qty_left=qty_left+?, qty_late=qty_late+?, qty_short=?, short_mode=? WHERE id=?",[$n,$n,$n,$rest,$rest?'later':'',$bid]);
         stock_cache((int)$b['product_id']);
         if (!empty($b['import_id'])) import_recalc((int)$b['import_id']);
         else {
@@ -145,7 +145,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['e
   }
   $returnTo = trim((string)($_POST['return_to'] ?? ''));
   $pidForReturn = (int)($b['product_id'] ?? 0);
-  $returnTo = (str_starts_with($returnTo,'product_detail.php?') || str_starts_with($returnTo,'products.php?')) ? $returnTo : ('products.php?open='.$pidForReturn.'#batches-'.$pidForReturn);
+  $returnTo = ($returnTo==='vendor_purchases.php?view=missing' || str_starts_with($returnTo,'product_detail.php?') || str_starts_with($returnTo,'products.php?')) ? $returnTo : ('products.php?open='.$pidForReturn.'#batches-'.$pidForReturn);
   header('Location: '.$returnTo); exit;
 }
 if ($_SERVER['REQUEST_METHOD']==='POST' && ($_POST['_action'] ?? '')==='damage_stock') {
@@ -715,6 +715,10 @@ button.pv-k{cursor:pointer}
   <?php endforeach; ?>
   <?php if(count($reorder)>3): ?><button type="button" class="pd3-reomore" onclick="this.parentNode.querySelectorAll('.pd3-reorow[hidden]').forEach(function(r){r.hidden=false;});this.remove()">Show <?= count($reorder)-3 ?> more</button><?php endif; ?>
 </div>
+<?php endif; ?>
+
+<?php if($toCome): $tc=batches_to_come(); $tcQ=array_sum(array_map(fn($x)=>(int)$x['qty_short'],$tc)); $tcD=$tc?max(0,(int)$tc[0]['days']):0; ?>
+<div class="pv-alert warn"><span class="pv-ai"><?= $pvI('<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/>', 16) ?></span><span><b><?= number_format($tcQ) ?> pcs still to come from vendors</b><?= $tcD>0 ? ' · longest wait '.$tcD.' day'.($tcD===1?'':'s') : '' ?></span><a href="vendor_purchases.php?view=missing">See list</a></div>
 <?php endif; ?>
 
 <?php if($bestMarginPid || $worstReturnPid): ?>

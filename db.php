@@ -80,7 +80,8 @@ function ensure_stock_batches() {
     q("ALTER TABLE stock_batches ADD COLUMN IF NOT EXISTS goods_cost DECIMAL(12,2) NULL,
          ADD COLUMN IF NOT EXISTS import_id INT NULL,
          ADD COLUMN IF NOT EXISTS qty_short INT NOT NULL DEFAULT 0,
-         ADD COLUMN IF NOT EXISTS short_mode VARCHAR(8) NOT NULL DEFAULT ''");
+         ADD COLUMN IF NOT EXISTS short_mode VARCHAR(8) NOT NULL DEFAULT '',
+         ADD COLUMN IF NOT EXISTS qty_late INT NOT NULL DEFAULT 0");   /* qty_late = promised pcs that did arrive later */
   } catch (Exception $e) {}
 }
 
@@ -122,6 +123,15 @@ function batch_recost_sold($bid, $unit) {
     }
   }
 }
+/* every purchase with pieces a vendor still has to send, longest wait first */
+function batches_to_come() {
+  ensure_stock_batches();
+  return rows("SELECT b.*, p.name AS product_name, p.sku, s.name AS vendor, DATEDIFF(CURDATE(), b.purchase_date) AS days
+               FROM stock_batches b LEFT JOIN products p ON p.id=b.product_id LEFT JOIN suppliers s ON s.id=b.supplier_id
+               WHERE b.short_mode='later' AND b.qty_short>0 ORDER BY b.purchase_date, b.id");
+}
+/* dropdown text: name plus SKU, so an SKU-ordered list reads as one */
+function product_label($p) { $s=trim((string)($p['sku'] ?? '')); return $p['name'].($s!=='' ? ' ('.$s.')' : ''); }
 /* order products by SKU, natural order (LT-2 before LT-10); no SKU → last, by name */
 function sort_by_sku(array $products) {
   usort($products, function($a,$b){

@@ -19,7 +19,7 @@ function ar_plabel($k,$view){ return $view==='monthly' ? date('F Y',strtotime($k
 
 $usdRate = max(1,(float)setting('usd_rate',140));
 $adKw=['advert','ad spend','ads','marketing','facebook','fb','insta','google','tiktok','boost','meta','ppc','campaign','promotion'];
-$allProducts = rows("SELECT id,name FROM products ORDER BY name");
+$allProducts = sort_by_sku(rows("SELECT id,name,sku FROM products"));
 $pName = $pid ? (string)val("SELECT name FROM products WHERE id=?",[$pid]) : '';
 $pw = $pid ? " AND o.product_id = ".$pid : "";
 
@@ -202,7 +202,7 @@ require __DIR__.'/includes/header.php';
   <div><label>From</label><input type="date" name="from" value="<?= e($from) ?>"></div>
   <div><label>To</label><input type="date" name="to" value="<?= e($to) ?>"></div>
   <div><label>Product</label><select name="pid"><option value="0">All products</option>
-    <?php foreach($allProducts as $ap): ?><option value="<?= (int)$ap['id'] ?>" <?= $pid===(int)$ap['id']?'selected':'' ?>><?= e($ap['name']) ?></option><?php endforeach; ?>
+    <?php foreach($allProducts as $ap): ?><option value="<?= (int)$ap['id'] ?>" <?= $pid===(int)$ap['id']?'selected':'' ?>><?= e(product_label($ap)) ?></option><?php endforeach; ?>
   </select></div>
   <button class="btn btn-primary">Apply</button>
   <button type="button" class="btn" onclick="arExpandAll()">⤢ Expand all</button>

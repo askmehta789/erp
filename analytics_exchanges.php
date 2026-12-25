@@ -24,7 +24,7 @@ $pw  = $pid ? " AND o.product_id = ".$pid : "";
 $orders = rows("SELECT o.*, p.name AS product_name, c.name AS courier_name
                 FROM orders o LEFT JOIN products p ON p.id=o.product_id LEFT JOIN couriers c ON c.id=o.courier_id
                 WHERE o.order_date BETWEEN ? AND ? $pw ORDER BY o.order_date", [$from,$to]);
-$allProducts = rows("SELECT id,name FROM products ORDER BY name");
+$allProducts = sort_by_sku(rows("SELECT id,name,sku FROM products"));
 $pName = $pid ? (string)val("SELECT name FROM products WHERE id=?",[$pid]) : '';
 
 $periods=[];
@@ -105,7 +105,7 @@ require __DIR__.'/includes/header.php';
   <label class="muted" style="font-size:12px">To <input type="date" name="to" value="<?= e($to) ?>" onchange="this.form.submit()"></label>
   <select name="pid" onchange="this.form.submit()">
     <option value="0">All products</option>
-    <?php foreach($allProducts as $pp): ?><option value="<?= (int)$pp['id'] ?>" <?= $pid===(int)$pp['id']?'selected':'' ?>><?= e($pp['name']) ?></option><?php endforeach; ?>
+    <?php foreach($allProducts as $pp): ?><option value="<?= (int)$pp['id'] ?>" <?= $pid===(int)$pp['id']?'selected':'' ?>><?= e(product_label($pp)) ?></option><?php endforeach; ?>
   </select>
 </form>
 

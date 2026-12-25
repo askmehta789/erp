@@ -31,7 +31,7 @@ $darazAds = function($a, $b) {
 $orders = rows("SELECT o.*, p.name AS product_name, c.name AS courier_name
                 FROM orders o LEFT JOIN products p ON p.id=o.product_id LEFT JOIN couriers c ON c.id=o.courier_id
                 WHERE o.order_date BETWEEN ? AND ? $pw ORDER BY o.order_date", [$from,$to]);
-$allProducts = rows("SELECT id,name FROM products ORDER BY name");
+$allProducts = sort_by_sku(rows("SELECT id,name,sku FROM products"));
 $pName = $pid ? (string)val("SELECT name FROM products WHERE id=?",[$pid]) : '';
 
 /* ---- per-period aggregation ---- */
@@ -190,7 +190,7 @@ require __DIR__.'/includes/header.php';
     </select></div>
   <div><label style="font-size:12px;color:var(--muted);font-weight:700">Product</label><br>
     <select name="pid"><option value="0">All products</option>
-    <?php foreach($allProducts as $ap): ?><option value="<?= (int)$ap['id'] ?>"<?= $pid===(int)$ap['id']?' selected':'' ?>><?= e($ap['name']) ?></option><?php endforeach; ?></select></div>
+    <?php foreach($allProducts as $ap): ?><option value="<?= (int)$ap['id'] ?>"<?= $pid===(int)$ap['id']?' selected':'' ?>><?= e(product_label($ap)) ?></option><?php endforeach; ?></select></div>
   <div><label style="font-size:12px;color:var(--muted);font-weight:700">From</label><br><input type="date" name="from" value="<?= e($from) ?>"></div>
   <div><label style="font-size:12px;color:var(--muted);font-weight:700">To</label><br><input type="date" name="to" value="<?= e($to) ?>"></div>
   <button class="btn btn-primary">Apply</button>

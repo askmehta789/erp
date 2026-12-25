@@ -308,6 +308,9 @@ if (isset($_GET['ajax'])) {
    --------------------------------------------------------------------- */
 $PAGE_TITLE = $DZMODE ? 'Daraz Sales' : 'Sales';
 $products = rows("SELECT id,name,sku,price,cost,stock,low_stock FROM products ORDER BY name");
+/* list order for the pickers = SKU; $products itself stays by name because prodByName()'s fuzzy match takes the first hit */
+$skuPos = array_flip(array_map(fn($x)=>(int)$x['id'], sort_by_sku($products)));
+foreach ($products as &$pp) $pp['skupos'] = $skuPos[(int)$pp['id']]; unset($pp);
 /* bulk FIFO cost lookup instead of fifo_current_cost() per product — that was 2 DB
    round-trips (a migration-check COUNT + the cost SELECT) for every single product on
    every Sales page load. This is a read-only reference value (the product picker's
@@ -655,7 +658,8 @@ var COURIERS=<?= json_encode(array_values($couriers)) ?>;
 var SALESPERSONS=<?= json_encode(array_values($salespersons)) ?>;
 var ORDERS  =<?= json_encode(array_values($orders)) ?>;
 
-var prodNames = PRODUCTS.map(function(p){return p.name;});
+var PRODUCTS_SKU = PRODUCTS.slice().sort(function(a,b){return a.skupos-b.skupos;});   /* dropdown order */
+var prodNames = PRODUCTS_SKU.map(function(p){return p.name;});
 var courNames = [''].concat(COURIERS.map(function(c){return c.name;}));
 var spNames   = [''].concat(SALESPERSONS.map(function(s){return s.name;}));
 var STATUSES=['pending','processing','shipped','delivered','cancelled','returned','exchanged'];
@@ -1444,7 +1448,7 @@ function collectLines(){
 }
 function openOrderForm(){
   var dl=document.getElementById('fprodlist');
-  dl.innerHTML=PRODUCTS.map(function(p){return '<option value="'+String(p.name).replace(/"/g,'&quot;')+'">';}).join('');
+  dl.innerHTML=PRODUCTS_SKU.map(function(p){var q=function(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;');};return '<option value="'+q(p.name)+'"'+(p.sku?' label="'+q(p.sku)+'"':'')+'>';}).join('');
   document.getElementById('f_date').value=new Date().toISOString().slice(0,10);
   document.getElementById('f_zone').value=DEF_ZONE;
   document.getElementById('f_pay').value=DEF_PAY_UI;

@@ -617,7 +617,7 @@ function dziClose(){document.getElementById('dziModal').classList.remove('open')
     <div class="full"><label>Address</label><input name="address" id="dzo_addr"></div>
     <div class="full"><label>Product *</label>
       <select name="product_id" id="dzo_prod" onchange="dzoProd()"><option value="">— pick a product —</option>
-        <?php foreach ($allProducts as $p): ?><option value="<?= (int)$p['id'] ?>" data-price="<?= (float)$p['price'] ?>"><?= e($p['name']) ?><?= $p['sku'] ? ' ('.e($p['sku']).')' : '' ?></option><?php endforeach; ?>
+        <?php foreach (sort_by_sku($allProducts) as $p): ?><option value="<?= (int)$p['id'] ?>" data-price="<?= (float)$p['price'] ?>"><?= e($p['name']) ?><?= $p['sku'] ? ' ('.e($p['sku']).')' : '' ?></option><?php endforeach; ?>
       </select>
       <input name="item_name" id="dzo_item" placeholder="…or type the Daraz item name if it isn't a product yet" style="margin-top:6px"></div>
     <div><label>Qty *</label><input type="number" name="qty" id="dzo_qty" min="1" value="1" required></div>

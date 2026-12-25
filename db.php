@@ -76,7 +76,60 @@ function ensure_stock_batches() {
         unit_cost DECIMAL(12,2) NOT NULL DEFAULT 0,
         INDEX(order_id), INDEX(batch_id))");
     try { q("ALTER TABLE batch_use ADD COLUMN channel VARCHAR(12) NOT NULL DEFAULT 'sales'"); } catch (Exception $e) {}
+    /* short delivery: qty_in = pcs that ARRIVED, qty_short = pcs ordered but missing */
+    q("ALTER TABLE stock_batches ADD COLUMN IF NOT EXISTS goods_cost DECIMAL(12,2) NULL,
+         ADD COLUMN IF NOT EXISTS import_id INT NULL,
+         ADD COLUMN IF NOT EXISTS qty_short INT NOT NULL DEFAULT 0,
+         ADD COLUMN IF NOT EXISTS short_mode VARCHAR(8) NOT NULL DEFAULT ''");
   } catch (Exception $e) {}
+}
+
+/* ---- Short deliveries: ordered 100, only 97 arrived. short_mode says who carries the 3:
+     loss   = vendor keeps the full payment → bill 100, spread that cost over the 97
+     later  = vendor will send them        → bill 100, 97 in stock, 3 still to come
+     credit = vendor refunds / adjusts     → bill 97 only
+   goods_cost holds the vendor's own rate whenever unit_cost differs from it. ---- */
+function batch_billed_qty($b) {
+  return (int)$b['qty_in'] + (in_array($b['short_mode'] ?? '', ['loss','later'], true) ? (int)($b['qty_short'] ?? 0) : 0);
+}
+function batch_vendor_rate($b) { return isset($b['goods_cost']) ? (float)$b['goods_cost'] : (float)$b['unit_cost']; }
+/* money spent on a batch (imports: landed total, incl. transport) */
+function batch_spent($b) {
+  if (empty($b['import_id'])) return batch_billed_qty($b) * batch_vendor_rate($b);
+  return (float)$b['unit_cost'] * ((int)$b['qty_in'] + (($b['short_mode'] ?? '')==='later' ? (int)$b['qty_short'] : 0));
+}
+/* turn ordered / received / rate / choice into what gets stored; ['error'=>…] when it can't be */
+function batch_short_calc($ordered, $recvRaw, $rate, $mode) {
+  $ordered=max(0,(int)$ordered); $recvRaw=trim((string)$recvRaw);
+  $recv = $recvRaw==='' ? $ordered : max(0,(int)$recvRaw);
+  if ($recv > $ordered) return ['error'=>"Received ($recv) can't be more than ordered ($ordered)."];
+  $short = $ordered-$recv; $rate=(float)$rate;
+  if (!$short) return ['in'=>$recv,'short'=>0,'mode'=>'','unit'=>$rate,'goods'=>null];
+  if (!in_array($mode,['loss','later','credit'],true)) $mode='loss';
+  if ($mode==='loss' && $recv<=0) return ['error'=>'Nothing arrived, so there are no pieces to carry the cost. Choose "send later" or "refund".'];
+  return $mode==='loss' ? ['in'=>$recv,'short'=>$short,'mode'=>$mode,'unit'=>round($ordered*$rate/$recv,2),'goods'=>$rate]
+                        : ['in'=>$recv,'short'=>$short,'mode'=>$mode,'unit'=>$rate,'goods'=>null];
+}
+/* a batch's cost changed: move the pieces already sold from it to the new cost */
+function batch_recost_sold($bid, $unit) {
+  foreach (rows("SELECT * FROM batch_use WHERE batch_id=?",[(int)$bid]) as $u) {
+    $d = (int)$u['qty'] * ($unit - (float)$u['unit_cost']);
+    if (abs($d) < 0.005) continue;
+    q("UPDATE batch_use SET unit_cost=? WHERE id=?",[$unit,(int)$u['id']]);
+    $tbl = $u['channel']==='daraz' ? 'daraz_orders' : ($u['channel']==='sales' ? 'orders' : '');
+    if ($tbl && (int)$u['order_id']) {
+      try { q("UPDATE $tbl SET cost_price=ROUND(cost_price + ?/GREATEST(qty,1),2) WHERE id=?",[$d,(int)$u['order_id']]); } catch (Exception $e) {}
+    }
+  }
+}
+/* order products by SKU, natural order (LT-2 before LT-10); no SKU → last, by name */
+function sort_by_sku(array $products) {
+  usort($products, function($a,$b){
+    $x=trim((string)$a['sku']); $y=trim((string)$b['sku']);
+    if (($x==='') !== ($y==='')) return $x==='' ? 1 : -1;
+    return strnatcasecmp($x,$y) ?: strnatcasecmp((string)$a['name'],(string)$b['name']);
+  });
+  return $products;
 }
 
 /* products created before batches existed get an opening batch from their current stock */
@@ -770,12 +823,21 @@ function vendor_batch_autobill_sync($batchId, $payeeId, $date, $product, $qty, $
     return;
   }
   /* import batches: unit_cost is the LANDED cost (goods + transport + import) — the vendor is owed the goods price only */
-  try { $gc=val("SELECT goods_cost FROM stock_batches WHERE id=?",[(int)$batchId]); if($gc!==null && $gc!==false) $unitCost=(float)$gc; } catch (Exception $e) {}
+  $got='';
+  try {
+    $bx=row("SELECT qty_in,unit_cost,goods_cost,qty_short,short_mode FROM stock_batches WHERE id=?",[(int)$batchId]);
+    if ($bx) {
+      if ($bx['goods_cost']!==null) $unitCost=(float)$bx['goods_cost'];
+      $billed=batch_billed_qty($bx);   /* short delivery the vendor still charges for */
+      if ($billed>(int)$bx['qty_in']) { $qty=$billed; $got=' · '.(int)$bx['qty_in'].' received'; }
+    }
+  } catch (Exception $e) {}
   $amount = (int)$qty * (float)$unitCost;
   /* label leads with the product name itself — "Gaumata Murti (500 pcs @ Rs.232.00)" —
      so it's unambiguous at a glance AND matches the ledger's existing name-prefix
      resolver even without the dedicated 'product' column below */
   $label = $product.' ('.(int)$qty.' pcs @ Rs.'.number_format((float)$unitCost,2).')';
+  if ($got!=='') $label = mb_substr($label.$got,0,140);
   if ($existingDue) {
     q("UPDATE payee_ledger SET payee_id=?, entry_date=?, amount=?, label=?, product=? WHERE id=?",
       [(int)$payeeId, $date, $amount, $label, $product, (int)$existingDue['id']]);
@@ -815,26 +877,19 @@ function import_recalc($id) {
   $fx = $s['currency']==='INR' ? max(0.0001,(float)$s['fx_rate']) : 1.0;
   $lines = rows("SELECT b.*, p.name AS pname FROM stock_batches b LEFT JOIN products p ON p.id=b.product_id WHERE b.import_id=?",[(int)$id]);
   $charges = rows("SELECT * FROM import_charges WHERE import_id=?",[(int)$id]);
-  $G=0; foreach($lines as $b) $G += (int)$b['qty_in'] * (float)$b['import_price'] * $fx;
+  $G=0; foreach($lines as $b) $G += batch_billed_qty($b) * (float)$b['import_price'] * $fx;
   $C=0; foreach($charges as $c) $C += (float)$c['amount'];
   $payee = (int)val("SELECT COALESCE(payee_id,0) FROM suppliers WHERE id=?",[(int)$s['supplier_id']]);
   $tag = 'Import '.($s['ref']!=='' ? $s['ref'] : '#'.$s['id']);
   foreach ($lines as $b) {
-    $qty=(int)$b['qty_in']; if($qty<=0) continue;
+    $qty=batch_billed_qty($b); if($qty<=0) continue;
+    $over=$b['short_mode']==='later' ? $qty : max(1,(int)$b['qty_in']);   /* pieces that carry the cost */
     $goods = (float)$b['import_price'] * $fx;
     $share = $G>0 ? $C * ($goods*$qty) / $G : 0;
-    $landed = round(($goods*$qty + $share)/$qty, 2);
+    $landed = round(($goods*$qty + $share)/$over, 2);
     q("UPDATE stock_batches SET goods_cost=?, unit_cost=? WHERE id=?",[round($goods,2),$landed,(int)$b['id']]);
     /* pieces already sold from this batch: move their cost to the new landed figure */
-    foreach (rows("SELECT * FROM batch_use WHERE batch_id=?",[(int)$b['id']]) as $u) {
-      $d = (int)$u['qty'] * ($landed - (float)$u['unit_cost']);
-      if (abs($d) < 0.005) continue;
-      q("UPDATE batch_use SET unit_cost=? WHERE id=?",[$landed,(int)$u['id']]);
-      $tbl = $u['channel']==='daraz' ? 'daraz_orders' : ($u['channel']==='sales' ? 'orders' : '');
-      if ($tbl && (int)$u['order_id']) {
-        try { q("UPDATE $tbl SET cost_price=ROUND(cost_price + ?/GREATEST(qty,1),2) WHERE id=?",[$d,(int)$u['order_id']]); } catch (Exception $e) {}
-      }
-    }
+    batch_recost_sold((int)$b['id'], $landed);
     /* the newest purchase sets the product's base cost, same as a normal restock */
     $latest=(int)val("SELECT id FROM stock_batches WHERE product_id=? ORDER BY purchase_date DESC, id DESC LIMIT 1",[(int)$b['product_id']]);
     if ($latest===(int)$b['id']) q("UPDATE products SET cost=? WHERE id=?",[$landed,(int)$b['product_id']]);

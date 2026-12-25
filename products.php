@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/functions.php'; require_login(); require_page_access();
+require_once __DIR__.'/includes/short_fields.php';
 repair_zero_cost_profit();   /* auto-fix orders saved with Rs.0 cost so profit is honest everywhere */
 $canManageStock = can_manage_stock_adjustments();   /* Admin/Manager only — damage write-offs & sample set-asides */
 
@@ -30,10 +31,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['r
     if($ucost<=0) $ucost=(float)val("SELECT cost FROM products WHERE id=?",[$pid]);
     if(!$supplierId){
       flash('Pick a vendor before adding a purchase batch — this keeps "quantity purchased per vendor" accurate.');
+    } elseif(($sc=batch_short_calc($qty,$_POST['recv'] ?? '',$ucost,$_POST['short_mode'] ?? '')) && isset($sc['error'])){
+      flash($sc['error']);
     } elseif($qty>0){
+      $rate=$ucost; $ucost=$sc['unit'];   /* short delivery at our loss → dearer per piece */
       $pdate = ($_POST['pdate'] ?? '') ?: date('Y-m-d');
-      q("INSERT INTO stock_batches(product_id,purchase_date,qty_in,qty_left,unit_cost,note,supplier_id) VALUES(?,?,?,?,?,?,?)",
-        [$pid, $pdate, $qty, $qty, $ucost, trim($_POST['note'] ?? ''), $supplierId]);
+      q("INSERT INTO stock_batches(product_id,purchase_date,qty_in,qty_left,unit_cost,note,supplier_id,goods_cost,qty_short,short_mode) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        [$pid, $pdate, $sc['in'], $sc['in'], $ucost, trim($_POST['note'] ?? ''), $supplierId, $sc['goods'], $sc['short'], $sc['mode']]);
       $newBatchId=(int)db()->lastInsertId();
       q("UPDATE products SET cost=?, no_restock=0 WHERE id=?",[$ucost,$pid]);   /* latest rate becomes the base cost; bought again → back on the restock list */
       stock_cache($pid);
@@ -42,9 +46,11 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['r
       $payeeId=(int)val("SELECT COALESCE(payee_id,0) FROM suppliers WHERE id=?",[$supplierId]);
       if ($payeeId) {
         $pname=(string)val("SELECT name FROM products WHERE id=?",[$pid]);
-        vendor_batch_autobill_sync($newBatchId, $payeeId, $pdate, $pname, $qty, $ucost);
+        vendor_batch_autobill_sync($newBatchId, $payeeId, $pdate, $pname, $sc['in'], $ucost);
       }
-      log_activity("Restocked #$pid: +$qty @ ".$ucost,'Stock'); flash("Batch added: $qty pcs @ Rs.$ucost".($payeeId?' — billed to linked payee as due.':''));
+      $shortTxt = !$sc['short'] ? '' : " {$sc['short']} of $qty missing: ".['loss'=>'cost spread over the pieces that arrived.','later'=>'marked as still to come.','credit'=>'not billed.'][$sc['mode']];
+      log_activity("Restocked #$pid: +{$sc['in']} @ ".$ucost.($sc['short']?" ({$sc['short']} of $qty short, {$sc['mode']})":''),'Stock');
+      flash("Batch added: {$sc['in']} pcs @ Rs.$ucost".($payeeId?' — billed to linked payee as due.':'.').$shortTxt);
     }
   } else { /* set exact count */
     $target=max(0,(int)($_POST['qty'] ?? 0));
@@ -66,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['r
   $returnTo = (str_starts_with($returnTo,'product_detail.php?') || str_starts_with($returnTo,'products.php?')) ? $returnTo : ('products.php?open='.$pid.'#batches-'.$pid);
   header('Location: '.$returnTo); exit;
 }
-if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['edit_batch','delete_batch'], true)) {
+if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['edit_batch','delete_batch','short_arrived'], true)) {
   check_csrf();
   $bid=(int)($_POST['batch_id'] ?? 0);
   $b=row("SELECT * FROM stock_batches WHERE id=?",[$bid]);
@@ -83,23 +89,55 @@ if ($_SERVER['REQUEST_METHOD']==='POST' && in_array($_POST['_action'] ?? '', ['e
         log_activity("Deleted batch #$bid (product #{$b['product_id']})",'Stock');
         flash('Batch deleted.');
       }
+    } elseif ($_POST['_action']==='short_arrived') {   /* missing pieces the vendor promised have come */
+      $n=min(max(0,(int)($_POST['arrived'] ?? 0)), $b['short_mode']==='later' ? (int)$b['qty_short'] : 0);
+      if ($n<=0) flash('Nothing to add. Check the number of pieces.');
+      else {
+        $rest=(int)$b['qty_short']-$n;
+        q("UPDATE stock_batches SET qty_in=qty_in+?, qty_left=qty_left+?, qty_short=?, short_mode=? WHERE id=?",[$n,$n,$rest,$rest?'later':'',$bid]);
+        stock_cache((int)$b['product_id']);
+        if (!empty($b['import_id'])) import_recalc((int)$b['import_id']);
+        else {
+          ensure_vendor_autobill();
+          $payeeId=(int)val("SELECT COALESCE(payee_id,0) FROM suppliers WHERE id=?",[(int)$b['supplier_id']]);
+          vendor_batch_autobill_sync($bid,$payeeId,$b['purchase_date'],(string)val("SELECT name FROM products WHERE id=?",[$b['product_id']]),(int)$b['qty_in']+$n,(float)$b['unit_cost']);
+        }
+        log_activity("Missing pieces arrived: batch #$bid +$n (product #{$b['product_id']})",'Stock');
+        flash("+$n pcs added to stock.".($rest?" $rest still to come.":' Nothing left to come.'));
+      }
     } else { /* edit_batch */
-      $newQtyIn=max(0,(int)($_POST['qty_in'] ?? 0));
-      if ($newQtyIn < $consumed) {
+      $isImp=!empty($b['import_id']);   /* rate, date and vendor of an import line belong to its shipment */
+      $sc=batch_short_calc($_POST['qty_in'] ?? 0, $_POST['recv'] ?? '', $isImp ? $b['unit_cost'] : ($_POST['unit_cost'] ?? 0), $_POST['short_mode'] ?? '');
+      $newQtyIn=$sc['in'] ?? 0;
+      if (isset($sc['error'])) flash($sc['error']);
+      elseif ($isImp && $newQtyIn+$sc['short']<=0) flash('To remove this line, edit the import shipment.');
+      elseif ($newQtyIn < $consumed) {
         flash("Can't set quantity below {$consumed} pcs — that many have already been sold/moved from this batch.");
       } else {
-        $newUcost=(float)($_POST['unit_cost'] ?? 0);
         $newDate=($_POST['purchase_date'] ?? '') ?: $b['purchase_date'];
         $newSupplier=(int)($_POST['supplier_id'] ?? 0) ?: null;
         $newNote=trim($_POST['note'] ?? '');
-        q("UPDATE stock_batches SET purchase_date=?, qty_in=?, qty_left=?, unit_cost=?, note=?, supplier_id=? WHERE id=?",
-          [$newDate, $newQtyIn, $newQtyIn-$consumed, $newUcost, $newNote, $newSupplier, $bid]);
+        $newUcost=$sc['unit'];
+        if ($isImp) {
+          q("UPDATE stock_batches SET qty_in=?, qty_left=?, note=?, qty_short=?, short_mode=? WHERE id=?",
+            [$newQtyIn, $newQtyIn-$consumed, $newNote, $sc['short'], $sc['mode'], $bid]);
+          import_recalc((int)$b['import_id']);
+        } else {
+        q("UPDATE stock_batches SET purchase_date=?, qty_in=?, qty_left=?, unit_cost=?, note=?, supplier_id=?, goods_cost=?, qty_short=?, short_mode=? WHERE id=?",
+          [$newDate, $newQtyIn, $newQtyIn-$consumed, $newUcost, $newNote, $newSupplier, $sc['goods'], $sc['short'], $sc['mode'], $bid]);
         stock_cache((int)$b['product_id']);
+        /* shortage found (or cleared) later: pieces already sold carry the corrected cost too */
+        if (($sc['short'] || (int)$b['qty_short']) && abs($newUcost-(float)$b['unit_cost'])>=0.005) {
+          batch_recost_sold($bid,$newUcost);
+          if ((int)val("SELECT id FROM stock_batches WHERE product_id=? ORDER BY purchase_date DESC, id DESC LIMIT 1",[(int)$b['product_id']])===$bid)
+            q("UPDATE products SET cost=? WHERE id=?",[$newUcost,(int)$b['product_id']]);
+        }
         /* keep the linked vendor due (if any) in sync with the edited batch, same as a fresh purchase */
         ensure_vendor_autobill();
         $payeeId = $newSupplier ? (int)val("SELECT COALESCE(payee_id,0) FROM suppliers WHERE id=?",[$newSupplier]) : 0;
         $pname=(string)val("SELECT name FROM products WHERE id=?",[$b['product_id']]);
         vendor_batch_autobill_sync($bid, $payeeId, $newDate, $pname, $newQtyIn, $newUcost);
+        }
         log_activity("Edited batch #$bid (product #{$b['product_id']})",'Stock');
         flash('Batch updated.');
       }
@@ -283,12 +321,7 @@ handle_crud('products');
 $PAGE_TITLE='Products & Stock';
 
 $products = rows("SELECT * FROM products ORDER BY name");
-/* default order: by SKU, numbers in natural order (LT-2 before LT-10); no SKU → last, by name */
-usort($products, function($a,$b){
-  $x=trim((string)$a['sku']); $y=trim((string)$b['sku']);
-  if (($x==='') !== ($y==='')) return $x==='' ? 1 : -1;
-  return strnatcasecmp($x,$y) ?: strnatcasecmp((string)$a['name'],(string)$b['name']);
-});
+$products = sort_by_sku($products);   /* default order */
 /* batches_migrate() only backfills an opening batch — it never mutates products
    itself — so re-reading $products afterward was always a no-op. Also, running
    it for every product on every page load only matters once per product ever;
@@ -312,12 +345,13 @@ function is_vendor_purchase_batch($note){
   return $n !== 'Count adjustment +' && $n !== 'returned from Hungry Hunter';
 }
 $allBatches = rows("SELECT * FROM stock_batches ORDER BY product_id, purchase_date, id");
-$bat=[]; $batVal=[]; $batAvg=[]; $lifeQty=[]; $lifeAmt=[];
+$bat=[]; $batVal=[]; $batAvg=[]; $lifeQty=[]; $lifeAmt=[]; $toCome=[];
 foreach($allBatches as $b){ $pid=(int)$b['product_id']; $bat[$pid][]=$b;
+  if ($b['short_mode']==='later') $toCome[$pid]=($toCome[$pid]??0)+(int)$b['qty_short'];
   $batVal[$pid]=($batVal[$pid]??0)+(int)$b['qty_left']*(float)$b['unit_cost'];
   if (is_vendor_purchase_batch($b['note'])) {
     $lifeQty[$pid]=($lifeQty[$pid]??0)+(int)$b['qty_in'];
-    $lifeAmt[$pid]=($lifeAmt[$pid]??0)+(int)$b['qty_in']*(float)$b['unit_cost'];
+    $lifeAmt[$pid]=($lifeAmt[$pid]??0)+batch_spent($b);
   }
 }
 foreach($bat as $pid=>$list){ $units=array_sum(array_map(fn($b)=>(int)$b['qty_left'],$list));
@@ -870,6 +904,7 @@ $kpis = array_merge($kpis, [
       <?php if($roas!==null): ?><span class="pd3-chip <?= $roas>=2?'ok':'out' ?>"><?= $roas ?>× ROAS</span><?php endif; ?>
       <?php if(isset($reoMap[$p['id']])): ?><span class="pd3-chip out">🛒 ~<?= $reoMap[$p['id']]['cover_days'] ?>d cover</span><?php endif; ?>
       <?php if($a['sold']>0): ?><span class="pd3-chip <?= $highRto?'out':'' ?>">🔁 <?= money($rtoCost) ?>/pc RTO</span><?php endif; ?>
+      <?php if(!empty($toCome[$p['id']])): ?><span class="pd3-chip out">⏳ <?= $toCome[$p['id']] ?> to come</span><?php endif; ?>
       <?php if($pDamageQty>0): ?><span class="pd3-chip out">💥 <?= $pDamageQty ?> damaged</span><?php endif; ?>
       <?php if($pSampleQty>0): ?><span class="pd3-chip">🎁 <?= $pSampleQty ?> sample</span><?php endif; ?>
     </div>
@@ -901,9 +936,11 @@ $kpis = array_merge($kpis, [
       </select>
       <a href="vendor_purchases.php#suppliers" target="_blank" style="font-size:10.5px;color:#0369a1;font-weight:700">+ New vendor not in the list? Add one →</a></div>
       <div><label>Purchase Date</label><input type="date" name="pdate" value="<?= date('Y-m-d') ?>"></div>
-      <div><label>Quantity (pcs) *</label><input type="number" name="qty" id="sm_qty" min="1" required placeholder="1000"></div>
+      <div><label>Ordered / charged (pcs) *</label><input type="number" name="qty" id="sm_qty" min="1" required placeholder="1000"></div>
+<?php short_fields(); ?>
       <div><label>Rate per pc (Rs.) *</label><input type="number" step="any" name="unit_cost" id="sm_cost" required placeholder="190"></div>
-      <div><label>Note</label><input name="note" placeholder="lot / batch reference…"></div>
+<?php short_choices(); ?>
+      <div class="full"><label>Note</label><input name="note" placeholder="lot / batch reference…"></div>
       <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
         <button type="button" class="btn" onclick="closeStock()">Cancel</button>
         <button class="btn btn-primary">💾 Add Batch</button>
@@ -947,12 +984,14 @@ $kpis = array_merge($kpis, [
   </div>
 </div>
 <?php endif; ?>
+<?php short_assets(); ?>
 <script>
 function openStock(id,name,cost,suggestQty){
   document.getElementById('sm_id').value=id;
   document.getElementById('sm_name').textContent=name;
   document.getElementById('sm_cost').value=cost||'';
   document.getElementById('sm_qty').value=suggestQty||'';
+  var f=document.getElementById('sm_qty').form; f.querySelector('[name=recv]').value=''; f.querySelector('[name=short_mode][value=loss]').checked=true; sfCalc(f);
   document.getElementById('stockModal').classList.add('open');
 }
 function closeStock(){document.getElementById('stockModal').classList.remove('open');}

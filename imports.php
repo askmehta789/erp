@@ -128,7 +128,8 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         $b = $l['bid'] ? row("SELECT * FROM stock_batches WHERE id=? AND import_id=?",[$l['bid'],$id]) : null;
         if ($b) {
           $used=(int)$b['qty_in']-(int)$b['qty_left'];
-          if ($l['qty']<$used) throw new Exception("Quantity can't go below $used pcs — that many are already sold.");
+          $short=(int)$b['qty_short']; $l['qty']-=$short;   /* the form shows ordered; short pcs are managed on the product page */
+          if ($l['qty']<max(0,$used) || ($l['qty']<=0 && $b['short_mode']!=='later')) throw new Exception("Quantity can't go below ".($used+$short)." pcs — ".($short?"$used sold and $short marked missing.":'that many are already sold.'));
           if ($used>0 && (int)$b['product_id']!==$l['pid']) throw new Exception("Can't change the product on a line that already has sales.");
           q("UPDATE stock_batches SET product_id=?, purchase_date=?, qty_in=?, qty_left=?, import_price=?, supplier_id=? WHERE id=?",
             [$l['pid'],$date,$l['qty'],$l['qty']-$used,$l['price'],$sid,(int)$b['id']]);
@@ -190,7 +191,7 @@ $F = null;
 if ($editId) {
   $F = row("SELECT * FROM import_shipments WHERE id=?",[$editId]);
   if ($F) {
-    $F['lines']   = rows("SELECT id,product_id,qty_in,qty_left,import_price FROM stock_batches WHERE import_id=? ORDER BY id",[$editId]);
+    $F['lines']   = rows("SELECT id,product_id,qty_in,qty_left,import_price,qty_short,short_mode FROM stock_batches WHERE import_id=? ORDER BY id",[$editId]);
     $F['charges'] = rows("SELECT * FROM import_charges WHERE import_id=? ORDER BY id",[$editId]);
   } else $showForm=false;
 }
@@ -198,7 +199,7 @@ $ships = rows("SELECT * FROM import_shipments ORDER BY ship_date DESC, id DESC")
 $allLines=[]; foreach (rows("SELECT b.*, p.name pname FROM stock_batches b LEFT JOIN products p ON p.id=b.product_id WHERE b.import_id IS NOT NULL ORDER BY b.id") as $b) $allLines[(int)$b['import_id']][]=$b;
 $allCh=[];    foreach (rows("SELECT * FROM import_charges ORDER BY id") as $c) $allCh[(int)$c['import_id']][]=$c;
 $T=['goods'=>0,'extra'=>0,'pcs'=>0];
-foreach ($ships as $s) { foreach ($allLines[(int)$s['id']] ?? [] as $b) { $T['goods']+=(float)$b['goods_cost']*(int)$b['qty_in']; $T['pcs']+=(int)$b['qty_in']; }
+foreach ($ships as $s) { foreach ($allLines[(int)$s['id']] ?? [] as $b) { $T['goods']+=(float)$b['goods_cost']*batch_billed_qty($b); $T['pcs']+=(int)$b['qty_in']; }
   foreach ($allCh[(int)$s['id']] ?? [] as $c) $T['extra']+=(float)$c['amount']; }
 
 require __DIR__.'/includes/header.php';
@@ -241,13 +242,14 @@ require __DIR__.'/includes/header.php';
       <div class="im-r im-hd"><div>Product</div><div class="right">Qty</div><div class="right">Price / pc (<span class="imCur">₹</span>)</div><div class="right">Goods (Rs)</div><div class="right">+ Transport &amp; import</div><div class="right">Landed cost / pc</div><div></div></div>
       <div id="imLines">
       <?php foreach($FL as $l): $used=isset($l['qty_in'])?(int)$l['qty_in']-(int)$l['qty_left']:0; ?>
-        <div class="im-r im-line">
+        <div class="im-r im-line" data-short="<?= (int)($l['qty_short'] ?? 0) ?>" data-smode="<?= e($l['short_mode'] ?? '') ?>">
           <div><input type="hidden" name="line_batch[]" value="<?= (int)($l['id'] ?? 0) ?>">
             <select name="line_product[]" onchange="imCalc()" <?= $used?'title="has sales — product locked"':'' ?>><option value="">— product —</option>
             <?php foreach($products as $p): ?><option value="<?= (int)$p['id'] ?>" <?= (int)($l['product_id']??0)===(int)$p['id']?'selected':'' ?>><?= e($p['name']) ?></option><?php endforeach; ?><?php if(!$used): ?><option value="-1">＋ New product…</option><?php endif; ?></select>
             <div class="im-new" style="display:none"><input name="line_newname[]" placeholder="New product name"><input type="number" step="any" min="0" name="line_newsell[]" placeholder="Selling price (Rs)"></div>
-            <?php if($used): ?><small class="muted"><?= $used ?> pcs already sold</small><?php endif; ?></div>
-          <div><input type="number" name="line_qty[]" min="<?= max(1,$used) ?>" value="<?= e((string)($l['qty_in'] ?? '')) ?>" oninput="imCalc()" placeholder="0"></div>
+            <?php if($used): ?><small class="muted"><?= $used ?> pcs already sold</small><?php endif; ?>
+            <?php if(!empty($l['qty_short'])): ?><small class="muted"><?= (int)$l['qty_short'] ?> pcs <?= $l['short_mode']==='later'?'still to come':'missing' ?> · <a href="product_detail.php?id=<?= (int)$l['product_id'] ?>">change on the product page</a></small><?php endif; ?></div>
+          <div><input type="number" name="line_qty[]" min="<?= max(1,$used) ?>" value="<?= e(isset($l['qty_in'])?(string)((int)$l['qty_in']+(int)$l['qty_short']):'') ?>" oninput="imCalc()" placeholder="0"></div>
           <div><input type="number" step="any" min="0" name="line_price[]" value="<?= e((string)($l['import_price'] ?? '')) ?>" oninput="imCalc()" placeholder="0"></div>
           <div class="right num im-goods">—</div><div class="right num im-share">—</div><div class="right num im-landed">—</div>
           <div class="right"><?php if(!$used): ?><button type="button" class="iact del" onclick="imDel(this)" title="Remove">✕</button><?php endif; ?></div>
@@ -316,7 +318,8 @@ function imCalc(){
   var fx=inr?(parseFloat(document.getElementById('imFx').value)||0):1, G=0, C=0, rows=[];
   document.querySelectorAll('#imLines .im-line').forEach(function(r){
     var q=parseFloat(r.querySelector('[name="line_qty[]"]').value)||0, p=parseFloat(r.querySelector('[name="line_price[]"]').value)||0;
-    var g=q*p*fx; G+=g; rows.push([r,q,g]);
+    var sh=parseInt(r.getAttribute('data-short'))||0, sm=r.getAttribute('data-smode');   /* short delivery: same rules as the server */
+    var g=(sm==='credit'?q-sh:q)*p*fx; G+=g; rows.push([r,sm==='later'?q:q-sh,g]);
   });
   document.querySelectorAll('#imCharges [name="ch_amount[]"]').forEach(function(i){ C+=parseFloat(i.value)||0; });
   rows.forEach(function(x){ var r=x[0],q=x[1],g=x[2], sh=G>0?C*g/G:0;
@@ -350,7 +353,7 @@ document.addEventListener('DOMContentLoaded',imCalc);
 </div>
 
 <?php foreach($ships as $s): $sid=(int)$s['id']; $Ls=$allLines[$sid]??[]; $Cs=$allCh[$sid]??[];
-  $G=0; foreach($Ls as $b) $G+=(float)$b['goods_cost']*(int)$b['qty_in']; $Cx=array_sum(array_map(fn($c)=>(float)$c['amount'],$Cs));
+  $G=0; foreach($Ls as $b) $G+=(float)$b['goods_cost']*batch_billed_qty($b); $Cx=array_sum(array_map(fn($c)=>(float)$c['amount'],$Cs));
   $sold=array_sum(array_map(fn($b)=>(int)$b['qty_in']-(int)$b['qty_left'],$Ls)); $vPayee=(int)val("SELECT COALESCE(payee_id,0) FROM suppliers WHERE id=?",[(int)$s['supplier_id']]); ?>
 <div class="panel im-card" id="imp-<?= $sid ?>">
   <div class="panel-head" style="flex-wrap:wrap;gap:8px">
@@ -363,9 +366,9 @@ document.addEventListener('DOMContentLoaded',imCalc);
   </div>
   <div class="panel-body">
     <div class="table-wrap"><table class="tbl num-tbl"><thead><tr><th>Product</th><th class="right">Qty</th><th class="right">Price / pc</th><th class="right">Goods</th><th class="right">+ Transport &amp; import</th><th class="right">Landed / pc</th><th class="right">Left</th></tr></thead><tbody>
-    <?php foreach($Ls as $b): $g=(float)$b['goods_cost']*(int)$b['qty_in']; $sh=(float)$b['unit_cost']*(int)$b['qty_in']-$g; ?>
+    <?php foreach($Ls as $b): $g=(float)$b['goods_cost']*batch_billed_qty($b); $sh=batch_spent($b)-$g; ?>
       <tr><td><a href="product_detail.php?id=<?= (int)$b['product_id'] ?>"><?= e($b['pname'] ?: '(deleted)') ?></a></td>
-        <td class="num right"><?= number_format((int)$b['qty_in']) ?></td>
+        <td class="num right"><?= number_format((int)$b['qty_in']) ?><?php if((int)$b['qty_short']): ?><div class="muted" style="font-size:10.5px">of <?= number_format((int)$b['qty_in']+(int)$b['qty_short']) ?>, <?= (int)$b['qty_short'] ?> <?= $b['short_mode']==='later'?'to come':'missing' ?></div><?php endif; ?></td>
         <td class="num right muted"><?= ($s['currency']==='INR'?'₹':'Rs ').number_format((float)$b['import_price'],2) ?></td>
         <td class="num right"><?= money($g) ?></td>
         <td class="num right" style="color:var(--amber)">+ <?= money($sh) ?></td>

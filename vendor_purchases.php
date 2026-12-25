@@ -88,7 +88,7 @@ if ($vendor) {
   $batches = array_values(array_filter($batches, fn($b)=>is_real_purchase_batch($b['note'])));
   if ($pmonth !== '') $batches = array_values(array_filter($batches, fn($b)=>substr($b['purchase_date'],0,7)===$pmonth));
   foreach($batches as $b){
-    $qty=(int)$b['qty_in']; $amt=$qty*(float)$b['unit_cost'];
+    $qty=(int)$b['qty_in']; $amt=batch_spent($b);
     $totQty+=$qty; $totAmt+=$amt;
     $pn=$b['product_name']?:'(deleted product)';
     if(!isset($byProduct[$pn])) $byProduct[$pn]=['qty'=>0,'amt'=>0];
@@ -189,9 +189,9 @@ body.dark .vp-unlinked a{color:#fdba74 !important}
       <td><input type="checkbox" class="assignChk" value="<?= (int)$b['id'] ?>"></td>
       <td style="text-align:left"><b><?= e($b['product_name']?:'(deleted product)') ?></b></td>
       <td><?= e($b['purchase_date']) ?></td>
-      <td class="right"><?= (int)$b['qty_in'] ?></td>
+      <td class="right"><?= (int)$b['qty_in'] ?><?php if((int)$b['qty_short']): ?><div class="muted" style="font-size:10.5px;white-space:nowrap">of <?= (int)$b['qty_in']+(int)$b['qty_short'] ?>, <?= (int)$b['qty_short'] ?> <?= $b['short_mode']==='later'?'to come':'missing' ?></div><?php endif; ?></td>
       <td class="right"><?= money($b['unit_cost']) ?></td>
-      <td class="right" style="font-weight:800"><?= money((int)$b['qty_in']*(float)$b['unit_cost']) ?></td>
+      <td class="right" style="font-weight:800"><?= money(batch_spent($b)) ?></td>
       <td style="text-align:left" class="muted"><?= e($b['note']) ?></td>
     </tr>
     <?php endforeach; if(!$unlinkedBatches): ?><tr><td colspan="7"><div class="vp-empty">Nothing left to assign — every purchase has a vendor. 🎉</div></td></tr><?php endif; ?>
@@ -270,9 +270,9 @@ document.getElementById('assignForm').addEventListener('submit', function(e){
     <tr>
       <td><?= e($b['purchase_date']) ?></td>
       <td style="text-align:left"><b><?= e($b['product_name']?:'(deleted product)') ?></b></td>
-      <td class="right"><?= (int)$b['qty_in'] ?></td>
+      <td class="right"><?= (int)$b['qty_in'] ?><?php if((int)$b['qty_short']): ?><div class="muted" style="font-size:10.5px;white-space:nowrap">of <?= (int)$b['qty_in']+(int)$b['qty_short'] ?>, <?= (int)$b['qty_short'] ?> <?= $b['short_mode']==='later'?'to come':'missing' ?></div><?php endif; ?></td>
       <td class="right"><?= money($b['unit_cost']) ?></td>
-      <td class="right" style="font-weight:800"><?= money((int)$b['qty_in']*(float)$b['unit_cost']) ?></td>
+      <td class="right" style="font-weight:800"><?= money(batch_spent($b)) ?></td>
       <td style="text-align:left" class="muted"><?= e($b['note']) ?></td>
     </tr>
     <?php endforeach; if(!$batches): ?><tr><td colspan="6"><div class="vp-empty"><?= $pmonth!==''?'No purchases from this vendor in '.e(date('F Y',strtotime($pmonth.'-01'))).'.':'No purchases recorded yet.' ?></div></td></tr><?php endif; ?>

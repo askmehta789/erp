@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/functions.php'; require_login(); require_page_access();
+require_once __DIR__.'/includes/short_fields.php';
 repair_zero_cost_profit();
 ensure_stock_batches();
 ensure_stock_damage();
@@ -64,7 +65,7 @@ $bat = rows("SELECT * FROM stock_batches WHERE product_id=? ORDER BY purchase_da
 $batVal=0; $lifeQty=0; $lifeAmt=0;
 foreach($bat as $b){
   $batVal += (int)$b['qty_left']*(float)$b['unit_cost'];
-  if (is_vendor_purchase_batch_pd($b['note'])) { $lifeQty += (int)$b['qty_in']; $lifeAmt += (int)$b['qty_in']*(float)$b['unit_cost']; }
+  if (is_vendor_purchase_batch_pd($b['note'])) { $lifeQty += (int)$b['qty_in']; $lifeAmt += batch_spent($b); }
 }
 $batUnits = array_sum(array_map(fn($b)=>(int)$b['qty_left'],$bat));
 $batAvg = $batUnits>0 ? round($batVal/$batUnits,2) : null;
@@ -369,14 +370,14 @@ require __DIR__.'/includes/header.php';
   <?php if($bat): ?>
   <div class="muted" style="font-size:11.5px;margin-bottom:8px">Lifetime: <b style="color:var(--ink)"><?= number_format($lifeQty) ?> pcs</b> purchased across <?= count($bat) ?> batch<?= count($bat)===1?'':'es' ?> for <b style="color:var(--ink)"><?= money($lifeAmt) ?></b> total<?= $batAvg?' · avg cost of remaining stock: <b style="color:var(--ink)">'.money($batAvg).'</b>/pc':'' ?></div>
   <div class="table-wrap"><table class="tbl num-tbl"><thead><tr><th>Date</th><th>Bought</th><th>Left</th><th>Rate</th><th>Value Left</th><th style="text-align:left">Note</th><th></th></tr></thead><tbody>
-    <?php foreach($bat as $b): $done=(int)$b['qty_left']<=0; $consumed=(int)$b['qty_in']-(int)$b['qty_left']; ?>
+    <?php foreach($bat as $b): $done=(int)$b['qty_left']<=0; $consumed=(int)$b['qty_in']-(int)$b['qty_left']; $short=(int)$b['qty_short']; if($short && $b['short_mode']==='later') $done=false; ?>
     <tr style="<?= $done?'opacity:.45':'' ?>">
-      <td><?= e($b['purchase_date']) ?></td><td><?= (int)$b['qty_in'] ?></td>
+      <td><?= e($b['purchase_date']) ?></td><td><?= (int)$b['qty_in'] ?><?php if($short): ?><span class="muted"> of <?= (int)$b['qty_in']+$short ?></span><div style="font-size:10.5px;font-weight:700;white-space:nowrap;color:var(--<?= $b['short_mode']==='credit'?'muted':'amber' ?>)"><?= $short ?> <?= ['loss'=>'missing, no refund','later'=>'still to come','credit'=>'missing, not billed'][$b['short_mode']] ?? 'missing' ?></div><?php endif; ?></td>
       <td style="font-weight:800"><?= (int)$b['qty_left'] ?><?= $done?' ✓':'' ?></td>
-      <td><?= money($b['unit_cost']) ?></td><td><?= money((int)$b['qty_left']*(float)$b['unit_cost']) ?></td>
+      <td><?= money($b['unit_cost']) ?><?php if($b['short_mode']==='loss' && empty($b['import_id'])): ?><div class="muted" style="font-size:10.5px;white-space:nowrap">vendor <?= money(batch_vendor_rate($b)) ?></div><?php endif; ?></td><td><?= money((int)$b['qty_left']*(float)$b['unit_cost']) ?></td>
       <td style="text-align:left" class="muted"><?= e($b['note']) ?></td>
       <td style="text-align:right;white-space:nowrap">
-        <button type="button" class="iact" title="Edit batch" data-rec="<?= e(json_encode(['id'=>(int)$b['id'],'purchase_date'=>$b['purchase_date'],'qty_in'=>(int)$b['qty_in'],'unit_cost'=>(float)$b['unit_cost'],'note'=>$b['note'],'supplier_id'=>(int)($b['supplier_id']??0),'consumed'=>$consumed])) ?>" onclick="openEditBatch(JSON.parse(this.getAttribute('data-rec')))">✏️</button>
+        <button type="button" class="iact" title="Edit batch" data-rec="<?= e(json_encode(['id'=>(int)$b['id'],'purchase_date'=>$b['purchase_date'],'qty_in'=>(int)$b['qty_in'],'short'=>$short,'short_mode'=>$b['short_mode'],'import'=>!empty($b['import_id']),'unit_cost'=>!empty($b['import_id'])?(float)$b['unit_cost']:batch_vendor_rate($b),'note'=>$b['note'],'supplier_id'=>(int)($b['supplier_id']??0),'consumed'=>$consumed])) ?>" onclick="openEditBatch(JSON.parse(this.getAttribute('data-rec')))">✏️</button>
         <?php if($consumed<=0): ?>
         <form method="post" action="products.php" style="display:inline" onsubmit="return confirm('Delete this batch? This cannot be undone.')">
           <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="delete_batch"><input type="hidden" name="batch_id" value="<?= (int)$b['id'] ?>">
@@ -390,6 +391,15 @@ require __DIR__.'/includes/header.php';
     </tr>
     <?php endforeach; ?>
   </tbody></table></div>
+  <?php foreach($bat as $b): if($b['short_mode']!=='later' || !(int)$b['qty_short']) continue; ?>
+  <form method="post" action="products.php" class="pdd-tocome">
+    <input type="hidden" name="csrf" value="<?= csrf() ?>"><input type="hidden" name="_action" value="short_arrived"><input type="hidden" name="batch_id" value="<?= (int)$b['id'] ?>">
+    <input type="hidden" name="return_to" value="product_detail.php?id=<?= (int)$p['id'] ?>">
+    <span><b><?= (int)$b['qty_short'] ?> pcs still to come</b> from the <?= e(date('d M Y',strtotime($b['purchase_date']))) ?> purchase</span>
+    <input type="number" name="arrived" min="1" max="<?= (int)$b['qty_short'] ?>" value="<?= (int)$b['qty_short'] ?>" required aria-label="Pieces arrived">
+    <button class="btn btn-sm btn-primary">They arrived</button>
+  </form>
+  <?php endforeach; ?>
   <?php else: ?><span class="muted" style="font-size:12px">No batches yet — click "📦+ Add Stock" above.</span><?php endif; ?>
 
   <form method="post" action="products.php" class="pdd-form-row">
@@ -554,9 +564,11 @@ require __DIR__.'/includes/header.php';
       </select>
       <a href="vendor_purchases.php#suppliers" target="_blank" style="font-size:10.5px;color:#0369a1;font-weight:700">+ New vendor not in the list? Add one →</a></div>
       <div><label>Purchase Date</label><input type="date" name="pdate" value="<?= date('Y-m-d') ?>"></div>
-      <div><label>Quantity (pcs) *</label><input type="number" name="qty" id="sm_qty" min="1" required placeholder="1000"></div>
+      <div><label>Ordered / charged (pcs) *</label><input type="number" name="qty" id="sm_qty" min="1" required placeholder="1000"></div>
+<?php short_fields(); ?>
       <div><label>Rate per pc (Rs.) *</label><input type="number" step="any" name="unit_cost" id="sm_cost" required placeholder="190"></div>
-      <div><label>Note</label><input name="note" placeholder="lot / batch reference…"></div>
+<?php short_choices(); ?>
+      <div class="full"><label>Note</label><input name="note" placeholder="lot / batch reference…"></div>
       <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
         <button type="button" class="btn" onclick="closeStock()">Cancel</button>
         <button class="btn btn-primary">💾 Add Batch</button>
@@ -565,6 +577,7 @@ require __DIR__.'/includes/header.php';
   </div>
 </div>
 
+<style>.pdd-tocome{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:10px;font-size:12.5px}.pdd-tocome span{flex:1 1 200px}.pdd-tocome input[type=number]{width:80px}</style>
 <!-- edit batch modal (POSTs to products.php, returns here) -->
 <div class="modal-bg" id="editBatchModal" style="z-index:99990">
   <div class="modal" style="width:440px;max-width:94vw">
@@ -577,9 +590,11 @@ require __DIR__.'/includes/header.php';
         <?php foreach($vendorList as $v): ?><option value="<?= (int)$v['id'] ?>"><?= e($v['name']) ?></option><?php endforeach; ?>
       </select></div>
       <div><label>Purchase Date</label><input type="date" name="purchase_date" id="eb_date"></div>
-      <div><label>Quantity (pcs) *</label><input type="number" name="qty_in" id="eb_qty" min="0" required></div>
+      <div><label>Ordered / charged (pcs) *</label><input type="number" name="qty_in" id="eb_qty" min="0" required></div>
+<?php short_fields(); ?>
       <div><label>Rate per pc (Rs.) *</label><input type="number" step="any" name="unit_cost" id="eb_cost" required></div>
-      <div><label>Note</label><input name="note" id="eb_note"></div>
+<?php short_choices(); ?>
+      <div class="full"><label>Note</label><input name="note" id="eb_note"></div>
       <div class="full muted" id="eb_hint" style="font-size:11.5px"></div>
       <div class="full" style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px">
         <button type="button" class="btn" onclick="closeEditBatch()">Cancel</button>
@@ -696,12 +711,14 @@ document.getElementById('peModal').addEventListener('click',function(e){if(e.tar
 @media(max-width:520px){.vr-modes{grid-template-columns:1fr}}
 </style>
 <?php endif; ?>
+<?php short_assets(); ?>
 <script>
 function openStock(id,name,cost,suggestQty){
   document.getElementById('sm_id').value=id;
   document.getElementById('sm_name').textContent=name;
   document.getElementById('sm_cost').value=cost||'';
   document.getElementById('sm_qty').value=suggestQty||'';
+  var f=document.getElementById('sm_qty').form; f.querySelector('[name=recv]').value=''; f.querySelector('[name=short_mode][value=loss]').checked=true; sfCalc(f);
   document.getElementById('stockModal').classList.add('open');
 }
 function closeStock(){document.getElementById('stockModal').classList.remove('open');}
@@ -811,13 +828,23 @@ function openEditBatch(rec){
   document.getElementById('eb_id').value=rec.id;
   document.getElementById('eb_supplier').value=rec.supplier_id||'0';
   document.getElementById('eb_date').value=rec.purchase_date;
-  document.getElementById('eb_qty').value=rec.qty_in;
+  document.getElementById('eb_qty').value=rec.qty_in+rec.short;
   document.getElementById('eb_qty').min=rec.consumed;
   document.getElementById('eb_cost').value=rec.unit_cost;
   document.getElementById('eb_note').value=rec.note||'';
   document.getElementById('eb_hint').textContent = rec.consumed>0
     ? rec.consumed+' pcs from this batch are already sold/moved — quantity can\'t go below that.'
     : '';
+  var f=document.getElementById('eb_id').form, rv=f.querySelector('[name=recv]');
+  rv.value=rec.qty_in; rv.min=rec.consumed;
+  f.querySelector('[name=short_mode][value='+(rec.short_mode||'loss')+']').checked=true;
+  /* import lines: rate, date and vendor come from the shipment */
+  f.setAttribute('data-import',rec.import?'1':'0');
+  document.getElementById('eb_cost').readOnly=rec.import; document.getElementById('eb_date').readOnly=rec.import;
+  document.getElementById('eb_supplier').style.pointerEvents=rec.import?'none':'';
+  ['eb_cost','eb_date','eb_supplier'].forEach(function(i){document.getElementById(i).style.opacity=rec.import?'.55':'';});
+  if(rec.import) document.getElementById('eb_hint').textContent+=' Rate, date and vendor are set on the import shipment.';
+  sfCalc(f);
   document.getElementById('editBatchModal').classList.add('open');
 }
 function closeEditBatch(){document.getElementById('editBatchModal').classList.remove('open');}
